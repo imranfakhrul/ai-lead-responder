@@ -101,7 +101,7 @@ class GeminiDecider:
             response = self.client.models.generate_content(
                 model=self.model, contents=build_contents(conv), config=config)
         except Exception as exc:  # network, quota, server: all mean "no decision"
-            raise DecisionError(f"Gemini call failed: {exc}") from exc
+            raise DecisionError(f"Gemini call failed: {short_error(exc)}") from exc
         if not response.candidates:
             block = getattr(response.prompt_feedback, "block_reason", None)
             raise DecisionError(f"no answer from Gemini (blocked: {block})")
@@ -111,3 +111,25 @@ class GeminiDecider:
         if not isinstance(response.parsed, Decision):
             raise DecisionError("Gemini's answer did not match the Decision schema")
         return response.parsed
+
+
+def short_error(exc: Exception) -> str:
+    """First sentence of an API error, for the run log the portfolio page shows (the full JSON is noise)."""
+    return str(exc).split(". {")[0].split("\n")[0][:160]
+
+
+class ScriptedDecider:
+    """Test-only stand-in for Gemini, switched on with BRAIN_DECIDER=scripted.
+
+    It lets the n8n plumbing (calendar, Buildium, booking, emails) be tested without using the
+    free tier's 20 requests a day. Never used unless that variable is set; replies say so.
+    A digit 1-3 after times were offered picks that time; anything else is a complete enquiry.
+    """
+
+    def decide(self, business, conv, catalog=None) -> Decision:
+        text = conv.messages[-1][1].strip() if conv.messages else ""
+        if conv.offered_slots and text in {"1", "2", "3"}:
+            return Decision(intent="slot_choice", lead_updates=[], missing=[], hot=False,
+                            chosen_slot=int(text) - 1, reply="[test reply] Great.", summary="Test lead picked a time")
+        return Decision(intent="enquiry", lead_updates=[], missing=[], hot=False, chosen_slot=None,
+                        reply="[test reply — no AI used] Thanks for your enquiry.", summary="Test lead (scripted, no AI)")

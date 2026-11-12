@@ -11,6 +11,8 @@ services:
     env_file: .env
     environment:
       BRAIN_DB: /data/brain.db
+      # "scripted" = test the n8n plumbing without Gemini (replies say "[test reply]"). Empty = Gemini.
+      BRAIN_DECIDER: ${BRAIN_DECIDER:-}
     volumes:
       - brain_data:/data
     ports:

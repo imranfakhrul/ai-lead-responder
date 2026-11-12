@@ -78,4 +78,8 @@ def app_from_env() -> FastAPI:
 
     db = Path(os.environ.get("BRAIN_DB", ROOT / "data" / "brain.db"))
     db.parent.mkdir(parents=True, exist_ok=True)
-    return create_app(Store(db), GeminiDecider(), load_all(ROOT / "business"))
+    decider = GeminiDecider()
+    if os.environ.get("BRAIN_DECIDER") == "scripted":  # test-only: n8n plumbing without Gemini
+        from brain.decide import ScriptedDecider
+        decider = ScriptedDecider()
+    return create_app(Store(db), decider, load_all(ROOT / "business"))

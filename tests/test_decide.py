@@ -93,3 +93,23 @@ def test_property_prompt_lists_live_listings():
     text = build_system(PM, conv(("lead", "is the 2-bed free?")),
                         catalog=[{"unit": "Oak Ave 2B", "rent": 1850, "beds": 2, "pets": "cats only"}])
     assert "Oak Ave 2B" in text and "1850" in text
+
+
+# --- scripted decider: for testing the n8n plumbing without spending Gemini quota ---
+
+def test_short_error_keeps_first_line_only():
+    from brain.decide import short_error
+    msg = "429 RESOURCE_EXHAUSTED. {'error': {'code': 429, 'message': 'You exceeded...'}}"
+    assert short_error(Exception(msg)) == "429 RESOURCE_EXHAUSTED"
+
+
+def test_scripted_decider_offers_then_books():
+    from brain.decide import ScriptedDecider
+    from brain.store import Conversation
+    d = ScriptedDecider()
+    first = d.decide(None, Conversation(id=1, business_id="b", channel="form", sender="s",
+                                        messages=[("lead", "Hi, I need a consult", "t")]))
+    assert first.intent == "enquiry" and first.missing == [] and "[test reply" in first.reply
+    pick = d.decide(None, Conversation(id=1, business_id="b", channel="form", sender="s",
+                                       offered_slots=["a", "b", "c"], messages=[("lead", "2", "t")]))
+    assert pick.intent == "slot_choice" and pick.chosen_slot == 1

@@ -229,3 +229,27 @@ curl -s localhost:8100/health
 **Not tested yet, waiting on him:** the two Google credentials in n8n and the two calendar ids in `.env`. After that: the full form path, booking, duplicates, and the error email. Live AI replies also need the Gemini free quota to reset.
 
 **Still to build in Task 8:** the email channel (Gmail trigger on the two labels) and the WhatsApp channel (needs Meta app ID and secret for n8n's WhatsApp trigger credential).
+
+## Task 8, part 1 — tested end to end (12 Nov 2026)
+
+He created the Google Calendar and Gmail credentials in n8n (Client A) and put both demo calendar ids in `.env`.
+
+**Test mode for the plumbing.** The free Gemini quota was used up, and booking can't be tested without the AI. So the brain has a test-only `ScriptedDecider`, switched on with `BRAIN_DECIDER=scripted` (off by default, replies start with "[test reply"): a digit 1–3 after times were offered picks that time; anything else counts as a complete enquiry. Run it with `BRAIN_DECIDER=scripted docker compose up -d --wait brain`, and switch back with `docker compose up -d --wait brain`.
+
+**Results (all green in n8n):**
+| Test | Result |
+|---|---|
+| Maple Street form enquiry (Gemini quota out) | Calendar read, listings fetched, holding reply, Buildium contact request 5001 created (passed Buildium's schema check), id saved, owner emailed. 3.0 s |
+| Harbor Point enquiry → "2" (test mode) | Three times offered from the real calendar; "2" → booked Fri 13 Nov 9:30 AM; event created in "Harbor Point demo"; brain marked booked; run log shows "Adds it to Google Calendar" with the event id |
+| Next lead after that booking | 9:30 no longer offered (free/busy sees the new event) |
+| Two leads, same time | Second one gets "That time was just taken — here are the next three." |
+| Same message id twice | Second → `ignore`, no reply |
+| Maple Street booking (test mode) | `PUT /v1/tasks/contactrequests/5001` with the showing time |
+| Brain stopped | Form answers 500; error-alert email sent |
+
+**Fixed during testing:**
+- **Two alert emails for one failure.** Both the form workflow and the shared sub-workflow named the error workflow. Now only channel workflows do.
+- The form page showed "Please check:" with nothing after it on a server failure. It now says "Sorry — something went wrong on our side. Please try again in a few minutes."
+- Run-log errors were the full Gemini JSON (hundreds of characters). Now only the first sentence, e.g. "429 RESOURCE_EXHAUSTED".
+
+**Left from testing:** test events in both demo calendars (Fri 13 Nov) and test conversations in the brain's database; delete the events by hand if they get in the way. Small polish for later: "Adds it to Google Calendar" shows 0 ms (not timed), and the "Reads intent" step says "Gemini" even in test mode.

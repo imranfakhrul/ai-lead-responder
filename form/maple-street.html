@@ -49,7 +49,9 @@
     try {
       const r = await fetch(WEBHOOK, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
       const body = await r.json();
-      out.textContent = body.ok ? (body.reply || "Thanks — we'll be in touch.") : "Please check: " + (body.problems || []).join("; ");
+      if (body.ok) out.textContent = body.reply || "Thanks — we'll be in touch.";
+      else if (body.problems) out.textContent = "Please check: " + body.problems.join("; ");
+      else out.textContent = "Sorry — something went wrong on our side. Please try again in a few minutes.";
       if (body.ok) f.message.value = "";
     } catch (err) {
       out.textContent = "Couldn't send just now. Please try again in a minute.";

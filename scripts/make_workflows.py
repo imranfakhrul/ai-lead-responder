@@ -98,6 +98,8 @@ def wire(*pairs):
 
 
 def workflow(key, name, nodes, connections, error_workflow=True):
+    """Only channel workflows name the error workflow: a sub-workflow's failure also fails its caller,
+    so naming it in both sent two alert emails for one failure (seen 12 Nov)."""
     settings = {"executionOrder": "v1", "callerPolicy": "workflowsFromSameOwner"}
     if error_workflow:
         settings["errorWorkflow"] = IDS["error"]
@@ -310,9 +312,12 @@ def main() -> None:
     OUT.mkdir(exist_ok=True)
     flows = {
         "error-alert": workflow("error", "Lead responder — error alert", error_nodes, error_conn, error_workflow=False),
-        "connector-clio": workflow("clio", "Lead responder — Clio connector", clio_nodes, clio_conn),
-        "connector-buildium": workflow("buildium", "Lead responder — Buildium connector", buildium_nodes, buildium_conn),
-        "shared-handle-lead": workflow("shared", "Lead responder — handle lead (shared)", shared_nodes, shared_conn),
+        "connector-clio": workflow("clio", "Lead responder — Clio connector", clio_nodes, clio_conn,
+                                   error_workflow=False),
+        "connector-buildium": workflow("buildium", "Lead responder — Buildium connector", buildium_nodes, buildium_conn,
+                                   error_workflow=False),
+        "shared-handle-lead": workflow("shared", "Lead responder — handle lead (shared)", shared_nodes, shared_conn,
+                                   error_workflow=False),
         "channel-form": workflow("form", "Lead responder — website form", form_nodes, form_conn),
     }
     for fname, wf in flows.items():

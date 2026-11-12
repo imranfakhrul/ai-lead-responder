@@ -710,8 +710,7 @@
   },
   "settings": {
     "executionOrder": "v1",
-    "callerPolicy": "workflowsFromSameOwner",
-    "errorWorkflow": "LRerrorAlert0001"
+    "callerPolicy": "workflowsFromSameOwner"
   },
   "active": false,
   "pinData": {}
