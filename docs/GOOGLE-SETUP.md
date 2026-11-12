@@ -37,7 +37,7 @@ https://console.cloud.google.com/apis/library → search each, click it, **Enabl
 - Create → copy **Client ID** and **Client secret** → keep them for n8n's Google credential (Task 8). Not needed in `.env`
 
 **Client B — for the SEO engine**
-- Type: **Desktop app**, name `seo engine`
+- Type: **Desktop app** — the SEO engine is a command-line tool on his Mac; Google's Desktop type lets it sign in through any localhost port without registering a redirect address. If it later becomes a web page or moves into n8n, make a Web application client instead, name `seo engine`
 - Create → **Download JSON** → save as `~/projects/ai-seo-engine/secrets/client_secret.json` when that project exists
 
 ## Part 5 — Gemini API key (3 min)
@@ -46,8 +46,8 @@ https://console.cloud.google.com/apis/library → search each, click it, **Enabl
 2. Copy it into `~/projects/ai-lead-responder/.env` → `GEMINI_API_KEY=...`
 3. **Free or paid?** (Google's pricing page, 12 Nov 2026)
    - Lead responder demo (`gemini-3.8-flash`): the **free tier works**. Free-tier data is "used to improve our products" — fine for invented demo data, never for client data
-   - SEO engine: needs **paid** — `gemini-4-argon` is not on the free tier, and Google Search grounding is not available on the free tier
-   - To go paid: in AI Studio, open the key's project → **Set up billing** → link a billing account with a card. You add the card yourself
+   - **His decision, 12 Nov: free tier for both apps.** The SEO engine's writer uses `gemini-3.8-flash` (free); its AI-answer check is parked, because Google Search grounding is not on the free tier
+   - Going paid later: AI Studio → the key's project → **Set up billing** → he adds the card himself
 
 ## Part 6 — Gmail and Calendar (5 min)
 
