@@ -41,3 +41,25 @@ Plan: `docs/plans/2026-11-12-ai-lead-responder.md` · Case studies: `docs/case-s
 - *The run log is the portfolio's "execution log".* Step names are written for a reader ("Message received", "Reads intent"), and the timings are real, not drawn.
 
 **Check it:** `uv run pytest tests/test_store.py` → 7 passed.
+
+---
+
+## Task 3 — Slot finder (12 Nov 2026)
+
+**What exists**
+- `brain/slots.py` — `free_slots(business, busy, now, n=3)` returns the next free slots; `format_slot()` writes one for a person, e.g. "Fri 13 Nov, 4:00 PM (New York time)"; `overlaps()` compares two time ranges
+
+**Rules it follows**
+- Slots start on the hour or half hour, last `slot_minutes` (30 for the law firm, 20 for showings), and must end by closing time
+- At least `min_notice_hours` (2) after now; searches up to 14 days ahead
+- Skips closed days (the law firm is closed at weekends; the property manager shows on Saturdays) and anything that overlaps a busy calendar entry
+- Busy times may arrive in any time zone (Google returns UTC); everything is compared in the business's own zone
+- Two ranges that only touch (12:30–13:00 and 13:00–14:00) do not clash
+- `now` without a time zone is refused, so a server clock can never silently shift the slots
+- Daylight saving: tested across the 1 Nov 2026 US clock change; a 9:00 slot stays 9:00 local time
+
+**Every slot shown to a lead names the time zone**, because the law firm's leads may write from Manila or Dhaka.
+
+**Check it:** `uv run pytest tests/test_slots.py` → 9 passed.
+
+*Process note:* for this task the code was written before the tests were run, so the "watch it fail" step was skipped. Tests were then extended (last slot of the day, daylight saving).
