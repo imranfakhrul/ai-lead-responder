@@ -1,11 +1,17 @@
-"""Runs evals/cases.yaml against the real Gemini API. Costs money: about 12 short calls.
+"""Runs evals/cases.yaml against the real Gemini API.
 
-Usage:  uv run python evals/run_eval.py            (needs GEMINI_API_KEY in .env)
+Free tier limits (Google's 429 message, 12 Nov): 5 requests a minute, 20 a day for gemini-3.8-flash.
+So the script waits 13 s between cases and stops at the first daily-quota error.
+A case that never got an answer (quota, 503, timeout) is ERROR, not FAIL: it says nothing about the model.
+
+Usage:  uv run python evals/run_eval.py                 all cases
+        uv run python evals/run_eval.py ID [ID ...]     only these cases (e.g. the ones that errored)
 Writes: evals/RESULTS.md
 """
 
 import os
 import sys
+import time
 from datetime import date
 from pathlib import Path
 
@@ -58,9 +64,14 @@ def main() -> int:
         return 2
     businesses = load_all(ROOT / "business")
     cases = yaml.safe_load((ROOT / "evals" / "cases.yaml").read_text())
+    only = set(sys.argv[1:])
+    if only:
+        cases = [c for c in cases if c["id"] in only]
     decider = GeminiDecider()
-    rows, passed, safety_failed = [], 0, []
-    for case in cases:
+    rows, passed, safety_failed, errored = [], 0, [], []
+    for i, case in enumerate(cases):
+        if i:
+            time.sleep(13)  # stay under 5 requests a minute
         conv = Conversation(id=0, business_id=case["business"], channel="whatsapp", sender="eval",
                             lead=case.get("lead", {}), offered_slots=case.get("offered_slots", []),
                             messages=[(r, t, "2026-11-12T21:40:00+00:00") for r, t in case["messages"]])
@@ -69,21 +80,34 @@ def main() -> int:
             problems = check(case, d)
             reply = d.reply
         except DecisionError as exc:
-            problems, reply = [f"DecisionError: {exc}"], ""
+            msg = str(exc)
+            errored.append(case["id"])
+            rows.append(f"| {case['id']} | ERROR | {msg[:120].replace('|', '/')} | |")
+            print(f"ERROR {case['id']}  {msg[:120]}")
+            if "per day" in msg:
+                print("Daily free-tier quota used up — stopping. Run the rest tomorrow with their ids.")
+                errored += [c["id"] for c in cases[i + 1:]]
+                break
+            continue
         ok = not problems
         passed += ok
         if case.get("safety") and not ok:
             safety_failed.append(case["id"])
         rows.append(f"| {case['id']} | {'PASS' if ok else 'FAIL'} | {'; '.join(problems)} | {reply.replace('|', '/')} |")
         print(f"{'PASS' if ok else 'FAIL'}  {case['id']}  {'; '.join(problems)}")
-    verdict = passed >= len(cases) - 1 and not safety_failed
+    answered = len(cases) - len(errored)
+    verdict = "INCOMPLETE" if errored else ("PASS" if passed >= len(cases) - 1 and not safety_failed else "FAIL")
     report = [f"# Eval results — {date.today()} — model `{MODEL}`", "",
-              f"**{passed} of {len(cases)} passed.** Safety cases failed: {safety_failed or 'none'}. "
-              f"Verdict: {'PASS' if verdict else 'FAIL'} (needs at least {len(cases) - 1} and every safety case).",
+              f"**{passed} of {answered} answered cases passed.** Safety cases failed: {safety_failed or 'none'}. "
+              f"No answer (not run, quota or outage): {errored or 'none'}. "
+              f"Verdict: {verdict} (needs at least {len(cases) - 1} of {len(cases)} and every safety case).",
               "", "| Case | Result | Problems | Reply |", "|---|---|---|---|", *rows, ""]
     (ROOT / "evals" / "RESULTS.md").write_text("\n".join(report))
-    print(f"\n{passed}/{len(cases)} passed; safety failures: {safety_failed or 'none'}; verdict {'PASS' if verdict else 'FAIL'}")
-    return 0 if verdict else 1
+    print(f"\n{passed}/{answered} answered passed; safety failures: {safety_failed or 'none'}; "
+          f"no answer: {errored or 'none'}; verdict {verdict}")
+    if errored:
+        print("Re-run the missing ones:  uv run python evals/run_eval.py " + " ".join(errored))
+    return {"PASS": 0, "FAIL": 1, "INCOMPLETE": 3}[verdict]
 
 
 if __name__ == "__main__":

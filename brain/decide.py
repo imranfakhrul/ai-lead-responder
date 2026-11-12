@@ -14,7 +14,9 @@ from brain.store import Conversation
 
 MODEL = "gemini-3.8-flash"  # checked on Google's model page, 12 Nov 2026
 TIMEOUT_MS = 20_000  # two retries still fit inside the 60-second reply rule
-RETRY = types.HttpRetryOptions(attempts=3, http_status_codes=[408, 429, 500, 502, 503, 504])
+# Free tier (Google's 429 message, 12 Nov): 5 requests a minute, 20 a day, per project and model.
+# Every retry counts against that, so: one retry only, and never on 429 (retrying a quota error burns more quota).
+RETRY = types.HttpRetryOptions(attempts=2, http_status_codes=[408, 500, 502, 503, 504])
 _OK_FINISH = {"STOP"}
 _PROMPT = (Path(__file__).parent / "prompt.md").read_text()
 

@@ -160,3 +160,21 @@ curl -s localhost:8100/health
 - WhatsApp: the permanent system-user token is still to make (the temporary one expires in about a day); Meta App ID and App secret are not in `.env` yet.
 - Clio: trial and developer-account application not started; Clio Manage endpoint names still to confirm in Clio's own reference.
 - Next build steps: Task 7 (Docker: brain + n8n + Buildium mock + tunnel), Task 8 (n8n workflows), Task 9 (export and portfolio page).
+
+## First live eval — free-tier limits found (12 Nov 2026)
+
+**What happened.** The first run of `evals/run_eval.py` on the free Gemini key got only 1 answer out of 12 (`es_enquiry`, passed). The other 11 never reached the model: 503 "high demand", 504 timeouts, then 429 quota errors. So the result says nothing about the model's quality yet, and `RESULTS.md` from that run was deleted.
+
+**The limits, from Google's own 429 message:** `gemini-3.8-flash` on the free tier allows **5 requests a minute and 20 a day**, per project and model. Every retry counts. With 3 attempts per call, 12 cases used the whole day's 20.
+
+**What changed:**
+- `brain/decide.py`: retry once only (`attempts=2`), and never on 429. Retrying a quota error only burns more quota.
+- `evals/run_eval.py`: waits 13 s between cases, stops at the first daily-quota error, and marks unanswered cases **ERROR**, not FAIL. The verdict is then `INCOMPLETE`. It can run only some cases: `uv run python evals/run_eval.py law_whatsapp_h1b pm_spam`.
+
+**What 20 a day means:**
+- One lead conversation is about 3–5 calls, so about **4–6 test conversations a day**. The full manual test script (L1–L9, P1–P7) needs about two days.
+- The eval fits in one day only if nothing else uses the key that day.
+- A **live public demo is not possible** on the free tier. The portfolio page shows recorded runs (which was already the plan). WhatsApp tests are for him only.
+- If that becomes too tight: add billing (about a tenth of a cent per message), or check whether another free model has its own separate quota.
+
+**Next:** re-run the eval after the daily quota resets (about 12 hours after the run).
