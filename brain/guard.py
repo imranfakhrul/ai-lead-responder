@@ -1,0 +1,28 @@
+"""Price guard: the agent may only say prices that are on the business's list or a live listing."""
+
+import re
+from decimal import Decimal
+
+HOLDING_PRICE = "Good question on price — the team will confirm the exact figure with you on the call."
+
+_NUMBER = r"(\d[\d,]*(?:\.\d{1,2})?)"
+_PATTERNS = [
+    re.compile(r"\$\s?" + _NUMBER),
+    re.compile(_NUMBER + r"\s?(?:USD|dollars?)\b", re.IGNORECASE),
+]
+
+
+def money_amounts(text: str) -> set[Decimal]:
+    """Every money amount written in the text, e.g. '$1,850.00' and '1850 USD' both give 1850."""
+    found = set()
+    for pattern in _PATTERNS:
+        for raw in pattern.findall(text):
+            found.add(Decimal(raw.replace(",", "")).normalize())
+    return found
+
+
+def guard_prices(reply: str, allowed: set[int]) -> tuple[str, bool]:
+    """Returns (reply, False) when every amount is allowed; otherwise (HOLDING_PRICE, True)."""
+    if all(amount in allowed for amount in money_amounts(reply)):
+        return reply, False
+    return HOLDING_PRICE, True
