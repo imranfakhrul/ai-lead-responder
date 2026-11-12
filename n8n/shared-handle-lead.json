@@ -25,7 +25,7 @@
         300
       ],
       "parameters": {
-        "jsCode": "// One inbound message from any channel. Find the business's demo calendar and the 14-day window.\nconst inbound = $input.first().json;\nconst calendars = {\n  'harbor-point-law': $env.CALENDAR_HARBOR_POINT,\n  'maple-street-pm': $env.CALENDAR_MAPLE_STREET,\n};\nconst calendarId = calendars[inbound.business_id];\nif (!calendarId) throw new Error(`No demo calendar for ${inbound.business_id}: set it in .env and restart the stack`);\nconst now = new Date();\nreturn [{ json: { inbound, calendarId, started: Date.now(),\n  timeMin: now.toISOString(), timeMax: new Date(now.getTime() + 14 * 864e5).toISOString() } }];"
+        "jsCode": "// One inbound message from any channel. Find the business's calendar and the 14-day window.\nconst inbound = $input.first().json;\nconst calendars = {\n  'harbor-point-law': $env.CALENDAR_HARBOR_POINT,\n  'maple-street-pm': $env.CALENDAR_MAPLE_STREET,\n};\nconst calendarId = calendars[inbound.business_id];\nif (!calendarId) throw new Error(`No calendar set for ${inbound.business_id}: add it to .env and restart the stack`);\nconst now = new Date();\nreturn [{ json: { inbound, calendarId, started: Date.now(),\n  timeMin: now.toISOString(), timeMax: new Date(now.getTime() + 14 * 864e5).toISOString() } }];"
       }
     },
     {
@@ -52,7 +52,7 @@
       "credentials": {
         "googleCalendarOAuth2Api": {
           "id": "",
-          "name": "Google Calendar (demo)"
+          "name": "Google Calendar account"
         }
       }
     },
@@ -131,7 +131,7 @@
         300
       ],
       "parameters": {
-        "jsCode": "// Busy times from Google Calendar + live listings from Buildium (property only) -> the brain's Inbound shape.\nconst w = $('Window').first().json;\nconst cal = $('Calendar free/busy').first().json.calendars?.[w.calendarId];\nif (!cal) throw new Error('Google Calendar returned no free/busy data for the demo calendar');\nif (cal.errors?.length) throw new Error('Google Calendar free/busy: ' + JSON.stringify(cal.errors));\nconst busy = (cal.busy || []).map(b => [b.start, b.end]);\nlet catalog = [];\nif ($('Buildium listings').isExecuted) {\n  catalog = $('Buildium listings').all().filter(({ json: l }) => l.Rent != null).map(({ json: l }) => ({\n    unit: `${l.Unit?.Address?.AddressLine1 ?? l.Property?.Name} (${l.Property?.Name})`,\n    rent: l.Rent, deposit: l.Deposit, beds: l.Unit?.UnitBedrooms, baths: l.Unit?.UnitBathrooms,\n    available_from: l.AvailableDate, notes: l.Unit?.Description,\n    buildium_property_id: l.Property?.Id, buildium_unit_id: l.Unit?.Id,\n  }));\n}\nreturn [{ json: { ...w.inbound, busy, catalog } }];"
+        "jsCode": "// Busy times from Google Calendar + live listings from Buildium (property only) -> the brain's Inbound shape.\nconst w = $('Window').first().json;\nconst cal = $('Calendar free/busy').first().json.calendars?.[w.calendarId];\nif (!cal) throw new Error('Google Calendar returned no free/busy data for the business calendar');\nif (cal.errors?.length) throw new Error('Google Calendar free/busy: ' + JSON.stringify(cal.errors));\nconst busy = (cal.busy || []).map(b => [b.start, b.end]);\nlet catalog = [];\nif ($('Buildium listings').isExecuted) {\n  catalog = $('Buildium listings').all().filter(({ json: l }) => l.Rent != null).map(({ json: l }) => ({\n    unit: `${l.Unit?.Address?.AddressLine1 ?? l.Property?.Name} (${l.Property?.Name})`,\n    rent: l.Rent, deposit: l.Deposit, beds: l.Unit?.UnitBedrooms, baths: l.Unit?.UnitBathrooms,\n    available_from: l.AvailableDate, notes: l.Unit?.Description,\n    buildium_property_id: l.Property?.Id, buildium_unit_id: l.Unit?.Id,\n  }));\n}\nreturn [{ json: { ...w.inbound, busy, catalog } }];"
       },
       "executeOnce": true
     },
@@ -242,12 +242,12 @@
         "nodeCredentialType": "googleCalendarOAuth2Api",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ summary: ($json.lead.name || 'New lead') + ($json.business_id === 'harbor-point-law' ? ' — consult' : ' — showing') + ' (demo)', description: [$json.summary, 'Email: ' + ($json.lead.email || '-'), 'Phone: ' + ($json.lead.phone || '-'), 'Conversation ' + $json.conversation_id].join('\\n'), start: { dateTime: $json.slot_to_book }, end: { dateTime: $json.slot_end } }) }}"
+        "jsonBody": "={{ JSON.stringify({ summary: ($json.lead.name || 'New lead') + ($json.business_id === 'harbor-point-law' ? ' — consult' : ' — showing'), description: [$json.summary, 'Email: ' + ($json.lead.email || '-'), 'Phone: ' + ($json.lead.phone || '-'), 'Conversation ' + $json.conversation_id].join('\\n'), start: { dateTime: $json.slot_to_book }, end: { dateTime: $json.slot_end } }) }}"
       },
       "credentials": {
         "googleCalendarOAuth2Api": {
           "id": "",
-          "name": "Google Calendar (demo)"
+          "name": "Google Calendar account"
         }
       }
     },
@@ -453,7 +453,7 @@
       "credentials": {
         "gmailOAuth2": {
           "id": "",
-          "name": "Gmail (demo)"
+          "name": "Gmail account"
         }
       },
       "executeOnce": true

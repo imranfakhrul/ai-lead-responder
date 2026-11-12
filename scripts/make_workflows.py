@@ -20,8 +20,8 @@ IDS = {
     "error": "LRerrorAlert0001",
 }
 CRED = {  # filled in by n8n_sync.py from the credentials he created
-    "googleCalendarOAuth2Api": {"id": "", "name": "Google Calendar (demo)"},
-    "gmailOAuth2": {"id": "", "name": "Gmail (demo)"},
+    "googleCalendarOAuth2Api": {"id": "", "name": "Google Calendar account"},
+    "gmailOAuth2": {"id": "", "name": "Gmail account"},
 }
 
 
@@ -109,14 +109,14 @@ def workflow(key, name, nodes, connections, error_workflow=True):
 
 # ---------------------------------------------------------------- shared handler
 WINDOW = r"""
-// One inbound message from any channel. Find the business's demo calendar and the 14-day window.
+// One inbound message from any channel. Find the business's calendar and the 14-day window.
 const inbound = $input.first().json;
 const calendars = {
   'harbor-point-law': $env.CALENDAR_HARBOR_POINT,
   'maple-street-pm': $env.CALENDAR_MAPLE_STREET,
 };
 const calendarId = calendars[inbound.business_id];
-if (!calendarId) throw new Error(`No demo calendar for ${inbound.business_id}: set it in .env and restart the stack`);
+if (!calendarId) throw new Error(`No calendar set for ${inbound.business_id}: add it to .env and restart the stack`);
 const now = new Date();
 return [{ json: { inbound, calendarId, started: Date.now(),
   timeMin: now.toISOString(), timeMax: new Date(now.getTime() + 14 * 864e5).toISOString() } }];
@@ -126,7 +126,7 @@ BUILD_INBOUND = r"""
 // Busy times from Google Calendar + live listings from Buildium (property only) -> the brain's Inbound shape.
 const w = $('Window').first().json;
 const cal = $('Calendar free/busy').first().json.calendars?.[w.calendarId];
-if (!cal) throw new Error('Google Calendar returned no free/busy data for the demo calendar');
+if (!cal) throw new Error('Google Calendar returned no free/busy data for the business calendar');
 if (cal.errors?.length) throw new Error('Google Calendar free/busy: ' + JSON.stringify(cal.errors));
 const busy = (cal.busy || []).map(b => [b.start, b.end]);
 let catalog = [];
@@ -142,7 +142,7 @@ return [{ json: { ...w.inbound, busy, catalog } }];
 """
 
 EVENT_BODY = ("={{ JSON.stringify({"
-              " summary: ($json.lead.name || 'New lead') + ($json.business_id === 'harbor-point-law' ? ' — consult' : ' — showing') + ' (demo)',"
+              " summary: ($json.lead.name || 'New lead') + ($json.business_id === 'harbor-point-law' ? ' — consult' : ' — showing'),"
               " description: [$json.summary, 'Email: ' + ($json.lead.email || '-'), 'Phone: ' + ($json.lead.phone || '-'),"
               " 'Conversation ' + $json.conversation_id].join('\\n'),"
               " start: { dateTime: $json.slot_to_book }, end: { dateTime: $json.slot_end } }) }}")

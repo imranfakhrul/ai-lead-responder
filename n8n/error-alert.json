@@ -36,7 +36,7 @@
       "credentials": {
         "gmailOAuth2": {
           "id": "",
-          "name": "Gmail (demo)"
+          "name": "Gmail account"
         }
       }
     }

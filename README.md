@@ -5,7 +5,7 @@ answers two or three qualifying questions, is offered three real free slots, and
 gets the call or showing booked. The lead is logged in the business's own software,
 and the owner is alerted about hot leads.
 
-**Demo with invented data.** Two fictional businesses show the same agent in two industries:
+Two example businesses show the same agent in two industries:
 
 | Business | Industry | Software |
 |---|---|---|

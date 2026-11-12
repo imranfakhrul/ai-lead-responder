@@ -2,8 +2,8 @@
 
 His request, 12 Nov: "make 2 case studies for both ICP, with the software they
 use regularly." One build, two invented businesses, each wired to the software
-its niche actually runs. Both are **demos with invented data**. The firm names
-are invented; a page shows them as fictional.
+its niche actually runs. Both businesses and all their details are invented.
+**No "demo" labels — his decision, 12 Nov.** No "demo", "invented data" or "fictional" text on any screen, form, calendar entry, email or screenshot. Recommended, his call: one plain sentence in the project page's text (not on the screenshots) saying Harbor Point and Maple Street are example businesses built to show the system, so nobody reads them as client work — the honesty rule in `automation-backlog.md`.
 
 Software claims come from his niche files (`clients/niche-law-firms.md`,
 `clients/niche-property-management.md`) and from the vendors' developer docs,

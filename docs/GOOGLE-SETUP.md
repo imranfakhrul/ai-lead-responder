@@ -54,7 +54,7 @@ https://console.cloud.google.com/apis/library → search each, click it, **Enabl
 ## Part 6 — Gmail and Calendar (5 min)
 
 - **Gmail** (fakhrulagency@gmail.com): create labels `Harbor Point leads` and `Maple Street leads`
-- **Google Calendar** (same account): **Other calendars → + → Create new calendar** → `Harbor Point demo`, then `Maple Street demo`, both time zone **(GMT-05:00) Eastern Time - New York**
+- **Google Calendar** (same account): **Other calendars → + → Create new calendar** → `Harbor Point Immigration Law`, then `Maple Street Property Management`, both time zone **(GMT-05:00) Eastern Time - New York**
 
 ## Done when
 
@@ -63,4 +63,4 @@ https://console.cloud.google.com/apis/library → search each, click it, **Enabl
 - [ ] Client A (Web, redirect URI on port 5679) — ID and secret kept safe
 - [ ] Client B (Web, redirect URI on port 8200) — JSON downloaded
 - [ ] `GEMINI_API_KEY` in the lead responder's `.env`
-- [ ] Two Gmail labels and two demo calendars
+- [ ] Two Gmail labels and two business calendars
