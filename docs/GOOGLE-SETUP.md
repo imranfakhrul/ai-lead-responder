@@ -37,8 +37,9 @@ https://console.cloud.google.com/apis/library → search each, click it, **Enabl
 - Create → copy **Client ID** and **Client secret** → keep them for n8n's Google credential (Task 8). Not needed in `.env`
 
 **Client B — for the SEO engine**
-- Type: **Desktop app**, name `seo engine`
-- Why Desktop: the SEO engine is a command-line tool on his Mac; Google's Desktop type lets it sign in through any localhost port without registering a redirect address. If it later becomes a web page or moves into n8n, make a Web application client instead
+- Type: **Web application**, name `seo engine`
+- Authorized redirect URI: `http://localhost:8200/auth/callback` (the SEO engine's web page runs on port 8200). When the demo is hosted, add its address too, e.g. `https://<demo address>/auth/callback`
+- Why Web, not Desktop (changed 12 Nov): the SEO engine now has a web page with a fixed address, so it needs the Web type and an exact redirect address. Desktop was for a command-line-only tool
 - Create → **Download JSON** → save as `~/projects/ai-seo-engine/secrets/client_secret.json` when that project exists
 
 ## Part 5 — Gemini API key (3 min)
@@ -60,6 +61,6 @@ https://console.cloud.google.com/apis/library → search each, click it, **Enabl
 - [ ] Project `fakhrul-agency-demos` exists, with Calendar, Gmail and Search Console APIs enabled
 - [ ] Consent screen in Testing, with fakhrulagency@gmail.com as a test user
 - [ ] Client A (Web, redirect URI on port 5679) — ID and secret kept safe
-- [ ] Client B (Desktop) — JSON downloaded
+- [ ] Client B (Web, redirect URI on port 8200) — JSON downloaded
 - [ ] `GEMINI_API_KEY` in the lead responder's `.env`
 - [ ] Two Gmail labels and two demo calendars
