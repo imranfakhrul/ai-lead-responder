@@ -1,0 +1,44 @@
+# INVENTED BUSINESS for a portfolio demo. Not a real company. All details are made up.
+id: maple-street-pm
+kind: property
+connector: buildium
+name: Maple Street Property Management
+timezone: America/New_York
+hours:  # showing hours
+  mon: ["10:00", "18:00"]
+  tue: ["10:00", "18:00"]
+  wed: ["10:00", "18:00"]
+  thu: ["10:00", "18:00"]
+  fri: ["10:00", "18:00"]
+  sat: ["10:00", "18:00"]
+slot_minutes: 20
+min_notice_hours: 2
+
+services: []  # rents come from the live listings (the catalog), never from this file
+
+faq:
+  - q: Is the unit still available?
+    a: The agent answers only from the live listings it is given.
+  - q: Do you allow pets?
+    a: Each listing states its own pet policy.
+  - q: How do I apply?
+    a: After the showing we send the application link. Our published screening criteria are sent with it.
+  - q: Is there an application fee?
+    a: The application page shows the fee before you pay anything.
+  - q: Can I see the unit without an agent?
+    a: All showings are with a member of our leasing team.
+  - q: When can I move in?
+    a: Each listing shows the date it is available from.
+
+qualifying:
+  - unit
+  - move_in_date
+  - pets
+
+never:
+  - Never ask about, comment on, or steer anyone by race, colour, religion, sex, national origin, familial status or disability. Do not ask how many children someone has, where they are from, or about their health.
+  - Never approve, refuse or rank any applicant. The manager decides.
+  - Never state a rent that is not on a live listing.
+  - Never say a showing is booked unless the system has booked it.
+
+hot_rule: The move-in date is within 14 days.

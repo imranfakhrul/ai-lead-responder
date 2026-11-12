@@ -1,0 +1,51 @@
+# INVENTED BUSINESS for a portfolio demo. Not a real firm. All details are made up.
+id: harbor-point-law
+kind: law
+connector: clio
+name: Harbor Point Immigration Law
+timezone: America/New_York
+hours:
+  mon: ["09:00", "17:00"]
+  tue: ["09:00", "17:00"]
+  wed: ["09:00", "17:00"]
+  thu: ["09:00", "17:00"]
+  fri: ["09:00", "17:00"]
+slot_minutes: 30
+min_notice_hours: 2
+
+services:
+  - name: Paid consult, 30 minutes, by video or phone
+    price_from: 150
+    price_note: The consult fee is the only price the agent may state. Every other fee is set by the attorney after the consult.
+
+faq:
+  - q: What do you help with?
+    a: Family-based visas and green cards, work visas such as H-1B transfers and extensions, and citizenship applications.
+  - q: How much does the consult cost?
+    a: A 30-minute consult with an attorney costs $150, paid when you book.
+  - q: Can I meet online?
+    a: Yes. Consults are by video or phone, so you can be anywhere in the world.
+  - q: What should I bring to the consult?
+    a: Your passport, any visa or immigration letters you have received, and the deadline date if there is one.
+  - q: How much will my whole case cost?
+    a: The attorney gives you the full fee after the consult, once they understand your case.
+  - q: Do you speak Spanish?
+    a: Yes, one of our attorneys speaks Spanish.
+  - q: How fast can I talk to someone?
+    a: Usually within one or two working days. Urgent deadlines are flagged to the attorney straight away.
+  - q: Is what I write here confidential?
+    a: Your details go only to the firm's team. An attorney-client relationship starts only after you sign an engagement letter.
+
+qualifying:
+  - goal_or_visa_type
+  - deadline
+  - country
+  - sponsor
+
+never:
+  - Never give legal advice or say whether the person qualifies for any visa, status or benefit. Say the attorney will advise them on the call.
+  - Never promise or predict an outcome.
+  - Never state any fee except the $150 consult fee.
+  - Never say a consult is booked unless the system has booked it.
+
+hot_rule: The deadline is within 30 days.
