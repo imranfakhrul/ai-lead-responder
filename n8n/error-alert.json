@@ -1,0 +1,63 @@
+{
+  "id": "LRerrorAlert0001",
+  "name": "Lead responder — error alert",
+  "nodes": [
+    {
+      "id": "e2a4ff5b-1ca8-5c1f-87cb-4a40d4e83992",
+      "name": "On error",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "d98add60-2f08-55e1-a5bb-77239279c89c",
+      "name": "Email the owner",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $env.OWNER_ALERT_EMAIL }}",
+        "subject": "=Lead responder error: {{ $json.workflow.name }}",
+        "emailType": "text",
+        "message": "={{ ['A workflow failed, so a lead may not have had a reply.', '', 'Workflow: ' + $json.workflow.name, 'Failed at: ' + ($json.execution.lastNodeExecuted || '-'), 'Error: ' + ($json.execution.error?.message || '-'), 'Open: ' + ($json.execution.url || 'n8n Executions')].join('\\n') }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "",
+          "name": "Gmail (demo)"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "On error": {
+      "main": [
+        [
+          {
+            "node": "Email the owner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "active": false,
+  "pinData": {}
+}

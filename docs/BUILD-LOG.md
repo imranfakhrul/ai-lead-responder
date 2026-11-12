@@ -204,3 +204,28 @@ curl -s localhost:8100/health
 **Verified (12 Nov):** `/health` → `{"ok":true}`; n8n editor 200 on 5679; n8n through the tunnel 200; mock listings return the three invented units; a contact request with the required fields returns `Id 5001`; from inside n8n, `BRAIN_URL/health` and `BUILDIUM_URL/v1/rentals/units/listings` both answer; n8n's `WEBHOOK_URL` is the tunnel address.
 
 **Next: Task 8, the n8n workflows.** Needs from him: the n8n owner account (first visit to localhost:5679), Google Client A ID and secret (typed into n8n), and later Meta app ID and secret, and Clio.
+
+## Task 8, part 1 — form channel, shared handler, Buildium connector (12 Nov 2026)
+
+**How the workflows are made.** `scripts/make_workflows.py` writes them as JSON into `n8n/` (reviewed and versioned like code). `scripts/n8n_sync.py` puts the ids of his n8n credentials into the nodes (it reads only id, name and type, never secrets), imports them with `n8n import:workflow`, and publishes them with `n8n publish:workflow`. Then `docker compose restart n8n`. Change workflows in the script, not in the editor, or the next sync overwrites the editor's changes.
+
+**Workflows (fixed ids, so re-imports replace instead of duplicating):**
+| File | What it does |
+|---|---|
+| `channel-form.json` | Webhook `POST /webhook/lead-form` → checks the input (400 with reasons if wrong) → calls the shared handler → answers the page with the reply → emails the reply to the lead if `FORM_EMAIL_REPLIES=on` |
+| `shared-handle-lead.json` | Demo calendar for the business (from `.env`) → Google Calendar free/busy for 14 days → Buildium listings (property only) → `POST /inbound` to the brain → if `book`: creates the calendar event, tells the brain (`/booked`), logs the step → runs the business's connector → emails the owner if `alert_owner` → returns the brain's answer to the channel |
+| `connector-buildium.json` | First message: `POST /v1/tasks/contactrequests` (all required fields from Buildium's spec), saves the task id in the brain (`/conversations/{id}/links`), logs "Logs the enquiry in Buildium". On booking: `PUT` the same task with the showing time |
+| `connector-clio.json` | Stub until his Clio trial and developer app exist |
+| `error-alert.json` | Any failed workflow → email to the owner with the workflow, the node and the error |
+
+**Brain changes for n8n** (tests first, 55 pass): `Outbound` now has `slot_end`, `is_new`, `business_id`, `links`; new `POST /runs/{id}/steps` (n8n adds its steps to the run log) and `POST /conversations/{id}/links` (record ids from Clio or Buildium). Older databases get the `links` column on start.
+
+**n8n settings added in `compose.yaml`:** `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` (n8n 2.x blocks `$env` in nodes by default), plus `CALENDAR_HARBOR_POINT`, `CALENDAR_MAPLE_STREET`, `OWNER_ALERT_EMAIL`, `FORM_EMAIL_REPLIES`, `BUILDIUM_CLIENT_ID/SECRET` (default `demo` for the mock), `BUILDIUM_ASSIGNEE_ID`.
+
+**Test tools:** `scripts/replay.py` sends `fixtures/form/*.json` in order as one conversation and prints each reply and its run-log link. `form/harbor-point.html` and `form/maple-street.html` are the two demo forms (open the file in a browser; they post to the local webhook, or to `?webhook=<url>`).
+
+**Checked so far:** all five import and publish. Bad form input → 400 with the reasons. A real enquiry reaches the shared handler through the sub-workflow call and stops, as expected, at "No demo calendar … set it in .env" — so the webhook, the sub-workflow call and `$env` all work.
+
+**Not tested yet, waiting on him:** the two Google credentials in n8n and the two calendar ids in `.env`. After that: the full form path, booking, duplicates, and the error email. Live AI replies also need the Gemini free quota to reset.
+
+**Still to build in Task 8:** the email channel (Gmail trigger on the two labels) and the WhatsApp channel (needs Meta app ID and secret for n8n's WhatsApp trigger credential).

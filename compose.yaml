@@ -44,9 +44,17 @@ services:
       N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?Start with scripts/stack.sh up}
       BRAIN_URL: http://brain:8100
       BUILDIUM_URL: http://buildium-mock:4010
+      # Workflows read these with $env (n8n 2.x blocks that unless this is false)
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+      BUILDIUM_CLIENT_ID: ${BUILDIUM_CLIENT_ID:-demo}
+      BUILDIUM_CLIENT_SECRET: ${BUILDIUM_CLIENT_SECRET:-demo}
+      BUILDIUM_ASSIGNEE_ID: ${BUILDIUM_ASSIGNEE_ID:-1}
+      CALENDAR_HARBOR_POINT: ${CALENDAR_HARBOR_POINT:-}
+      CALENDAR_MAPLE_STREET: ${CALENDAR_MAPLE_STREET:-}
+      OWNER_ALERT_EMAIL: ${OWNER_ALERT_EMAIL:-}
+      FORM_EMAIL_REPLIES: ${FORM_EMAIL_REPLIES:-off}
     volumes:
       - n8n_data:/home/node/.n8n
-      - ./workflows:/workflows:ro
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5678/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 10s

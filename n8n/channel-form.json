@@ -1,0 +1,299 @@
+{
+  "id": "LRchannelForm001",
+  "name": "Lead responder — website form",
+  "nodes": [
+    {
+      "id": "de68c37b-3d81-58df-bb79-db2650596c05",
+      "name": "Form webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lead-form",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "*"
+        }
+      },
+      "webhookId": "ac846f6d-cd1c-54c0-8553-1e1db1476064"
+    },
+    {
+      "id": "d35a7afd-d1e3-50f5-9352-66a204346abe",
+      "name": "To inbound",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// The website form's POST -> the brain's Inbound shape.\nconst b = $input.first().json.body || {};\nconst known = ['harbor-point-law', 'maple-street-pm'];\nconst problems = [];\nif (!known.includes(b.business_id)) problems.push('business_id must be one of ' + known.join(', '));\nif (!String(b.message || '').trim()) problems.push('message is empty');\nif (!b.email && !b.phone) problems.push('give an email or a phone number');\nif (problems.length) return [{ json: { valid: false, problems } }];\nreturn [{ json: { valid: true,\n  channel: 'form', message_id: String(b.message_id || $execution.id), sender: String(b.email || b.phone).toLowerCase(),\n  name: b.name || null, email: b.email || null, phone: b.phone || null, text: String(b.message).trim(),\n  received_at: new Date().toISOString(), business_id: b.business_id } }];"
+      }
+    },
+    {
+      "id": "d6f6f8fe-d8a6-5e99-a8fe-cdcf5ef9ed35",
+      "name": "Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "8e094131-4974-50ea-bee1-42f56d23f926",
+              "leftValue": "={{ $json.valid }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "4b2d7d42-1ab8-55be-b5af-8620bd7d9aaa",
+      "name": "Reply 400",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        450
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, problems: $json.problems }) }}",
+        "options": {
+          "responseCode": 400
+        }
+      }
+    },
+    {
+      "id": "fda00052-2042-5483-b739-6d46d95e3ee7",
+      "name": "Drop flag",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        200
+      ],
+      "parameters": {
+        "jsCode": "const { valid, ...inbound } = $input.first().json;\nreturn [{ json: inbound }];"
+      }
+    },
+    {
+      "id": "e11a4f1c-6532-5efa-8096-cf7a8fa74153",
+      "name": "Handle lead",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        880,
+        200
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "LRsharedHandle01",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "06568c77-761c-57f9-b238-f89ccef3194a",
+      "name": "Reply to the page",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        200
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, action: $json.action, reply: $json.reply_text, run_id: $json.run_id, conversation_id: $json.conversation_id }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "aae39142-6386-5f3d-82e1-18cec3609129",
+      "name": "Email the lead?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1320,
+        200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "f7a516f9-11a5-5334-9c24-19611f1b0704",
+              "leftValue": "={{ !!($json.reply_text && $('To inbound').first().json.email && $env.FORM_EMAIL_REPLIES === 'on') }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "7e09fffa-a2a6-5823-9fe3-65faa951360e",
+      "name": "Send reply email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1540,
+        100
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $('To inbound').first().json.email }}",
+        "subject": "={{ $json.business_id === 'harbor-point-law' ? 'Harbor Point Immigration Law — your enquiry' : 'Maple Street Property Management — your enquiry' }}",
+        "emailType": "text",
+        "message": "={{ $json.reply_text }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "",
+          "name": "Gmail (demo)"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Form webhook": {
+      "main": [
+        [
+          {
+            "node": "To inbound",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "To inbound": {
+      "main": [
+        [
+          {
+            "node": "Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valid?": {
+      "main": [
+        [
+          {
+            "node": "Drop flag",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reply 400",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Drop flag": {
+      "main": [
+        [
+          {
+            "node": "Handle lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Handle lead": {
+      "main": [
+        [
+          {
+            "node": "Reply to the page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reply to the page": {
+      "main": [
+        [
+          {
+            "node": "Email the lead?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email the lead?": {
+      "main": [
+        [
+          {
+            "node": "Send reply email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": "LRerrorAlert0001"
+  },
+  "active": false,
+  "pinData": {}
+}
