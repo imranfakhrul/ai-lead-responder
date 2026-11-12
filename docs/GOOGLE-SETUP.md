@@ -37,7 +37,8 @@ https://console.cloud.google.com/apis/library → search each, click it, **Enabl
 - Create → copy **Client ID** and **Client secret** → keep them for n8n's Google credential (Task 8). Not needed in `.env`
 
 **Client B — for the SEO engine**
-- Type: **Desktop app** — the SEO engine is a command-line tool on his Mac; Google's Desktop type lets it sign in through any localhost port without registering a redirect address. If it later becomes a web page or moves into n8n, make a Web application client instead, name `seo engine`
+- Type: **Desktop app**, name `seo engine`
+- Why Desktop: the SEO engine is a command-line tool on his Mac; Google's Desktop type lets it sign in through any localhost port without registering a redirect address. If it later becomes a web page or moves into n8n, make a Web application client instead
 - Create → **Download JSON** → save as `~/projects/ai-seo-engine/secrets/client_secret.json` when that project exists
 
 ## Part 5 — Gemini API key (3 min)
