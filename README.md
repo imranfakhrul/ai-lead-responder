@@ -30,3 +30,23 @@ uv run pytest
 ## Settings
 
 Copy `.env.example` to `.env` and fill it in yourself. `.env` is never committed.
+
+## Run the whole stack (Docker)
+
+```sh
+scripts/stack.sh up      # brain, n8n, Buildium mock and a public tunnel
+scripts/stack.sh url     # the current public address
+scripts/stack.sh logs buildium-mock
+scripts/stack.sh down    # stop (data is kept in Docker volumes)
+```
+
+| Service | Address | What it is |
+|---|---|---|
+| brain | http://localhost:8100/health | The decision service |
+| n8n | http://localhost:5679 | Workflows. First visit: create the n8n owner account yourself |
+| buildium-mock | http://localhost:4010 | Buildium's published API spec served by Prism, answering with Maple Street's invented listings (`mocks/demo-data.json`) |
+| tunnel | `scripts/stack.sh url` | Public https address so Meta can deliver WhatsApp messages to n8n |
+
+- First start downloads Buildium's spec (`scripts/get_buildium_spec.py`) and makes `N8N_ENCRYPTION_KEY` in `.env`. Keep that key: n8n needs it to read saved credentials.
+- **The tunnel address changes on every start.** Update the callback URL in Meta's WhatsApp settings after each restart. A named Cloudflare tunnel would fix this; not needed for the demo.
+- Inside Docker, n8n reaches the brain at `http://brain:8100` and the mock at `http://buildium-mock:4010` (env `BRAIN_URL`, `BUILDIUM_URL`).

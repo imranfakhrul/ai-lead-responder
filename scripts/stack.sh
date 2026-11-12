@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Start, stop and inspect the lead responder stack.
+#   scripts/stack.sh up      start everything; prints the public tunnel address
+#   scripts/stack.sh down    stop everything (data is kept)
+#   scripts/stack.sh url     print the current tunnel address
+#   scripts/stack.sh logs X  follow one service's logs (brain, n8n, buildium-mock, tunnel)
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+[ -f .env ] || { echo "No .env — copy .env.example to .env and fill it in first."; exit 1; }
+
+# n8n encrypts saved credentials with this key. Made once, kept in .env, never printed.
+if ! grep -qE '^N8N_ENCRYPTION_KEY=.+' .env; then
+  sed -i.bak '/^N8N_ENCRYPTION_KEY=/d' .env && rm -f .env.bak
+  [ -z "$(tail -c1 .env)" ] || echo >> .env   # .env may not end with a newline
+  echo "N8N_ENCRYPTION_KEY=$(openssl rand -hex 32)" >> .env
+  echo "Made N8N_ENCRYPTION_KEY in .env (keep it: without it n8n cannot read saved credentials)."
+fi
+export N8N_ENCRYPTION_KEY="$(grep '^N8N_ENCRYPTION_KEY=' .env | cut -d= -f2-)"
+
+tunnel_url() {
+  docker compose logs tunnel 2>/dev/null | grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' | tail -1 || true
+}
+
+case "${1:-}" in
+  up)
+    [ -f mocks/buildium-demo.json ] || python3 -I scripts/get_buildium_spec.py
+    docker compose up -d tunnel
+    url=""
+    for _ in $(seq 1 30); do url="$(tunnel_url)"; [ -n "$url" ] && break; sleep 1; done
+    [ -n "$url" ] || { echo "Tunnel gave no address after 30 s. See: scripts/stack.sh logs tunnel"; exit 1; }
+    WEBHOOK_URL="$url/" docker compose up -d --build --wait brain buildium-mock n8n
+    echo
+    echo "Brain:          http://localhost:8100/health"
+    echo "n8n:            http://localhost:5679"
+    echo "Buildium mock:  http://localhost:4010"
+    echo "Public address: $url"
+    echo "Meta callback:  $url/webhook/<path of the WhatsApp trigger>  (update it in Meta after every restart)"
+    ;;
+  down) docker compose down ;;
+  url)  tunnel_url ;;
+  logs) docker compose logs -f "${2:?which service?}" ;;
+  *)    sed -n '2,6p' "$0"; exit 1 ;;
+esac

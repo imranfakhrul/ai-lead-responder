@@ -1,0 +1,78 @@
+# Lead responder stack. Start it with `scripts/stack.sh up`, not `docker compose up`:
+# the script starts the tunnel first and hands its address to n8n.
+name: ai-lead-responder
+
+services:
+  brain:
+    build:
+      context: .
+      dockerfile: brain/Dockerfile
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      BRAIN_DB: /data/brain.db
+    volumes:
+      - brain_data:/data
+    ports:
+      - "127.0.0.1:8100:8100"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8100/health').status == 200 else 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:2.44.4
+    restart: unless-stopped
+    depends_on:
+      brain:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:5679:5678"   # 5678 is the WooCommerce stack's n8n
+    environment:
+      TZ: America/New_York
+      GENERIC_TIMEZONE: America/New_York
+      N8N_PORT: "5678"
+      N8N_PROTOCOL: http
+      # Editor and Google OAuth callback: http://localhost:5679/rest/oauth2-credential/callback
+      N8N_EDITOR_BASE_URL: http://localhost:5679
+      # Public address for webhooks (Meta WhatsApp). Set by scripts/stack.sh from the tunnel.
+      WEBHOOK_URL: ${WEBHOOK_URL:-http://localhost:5679/}
+      N8N_SECURE_COOKIE: "false"
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: "true"
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?Start with scripts/stack.sh up}
+      BRAIN_URL: http://brain:8100
+      BUILDIUM_URL: http://buildium-mock:4010
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./workflows:/workflows:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5678/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  # Fake Buildium API built from Buildium's published OpenAPI spec, with Maple Street's invented listings as examples (mocks/buildium-demo.json, made by scripts/get_buildium_spec.py).
+  # It answers every documented endpoint with example data and logs each call.
+  buildium-mock:
+    image: stoplight/prism:5.15.10
+    platform: linux/amd64   # Prism publishes amd64 only; runs under emulation on Apple silicon
+    restart: unless-stopped
+    command: ["mock", "-h", "0.0.0.0", "-p", "4010", "--multiprocess=false", "/spec/buildium-demo.json"]  # multiprocess mode crashes in 5.15.10
+    volumes:
+      - ./mocks:/spec:ro
+    ports:
+      - "127.0.0.1:4010:4010"
+
+  # Quick Cloudflare tunnel: a public https address for n8n, so Meta can deliver WhatsApp messages.
+  # The address changes on every start; `scripts/stack.sh url` prints it.
+  tunnel:
+    image: cloudflare/cloudflared:2026.10.3
+    restart: unless-stopped
+    command: ["tunnel", "--no-autoupdate", "--url", "http://n8n:5678"]
+
+volumes:
+  brain_data:
+  n8n_data:

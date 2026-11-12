@@ -178,3 +178,29 @@ curl -s localhost:8100/health
 - If that becomes too tight: add billing (about a tenth of a cent per message), or check whether another free model has its own separate quota.
 
 **Next:** re-run the eval after the daily quota resets (about 12 hours after the run).
+
+## Task 7 — Docker stack and tunnel (12 Nov 2026)
+
+**What it is.** One command, `scripts/stack.sh up`, starts four services: the brain, n8n, a fake Buildium API, and a Cloudflare quick tunnel. See the README for addresses.
+
+**Files:** `compose.yaml`, `brain/Dockerfile`, `.dockerignore`, `scripts/stack.sh`, `scripts/get_buildium_spec.py`, `mocks/demo-data.json`, `workflows/` (empty until Task 8).
+
+**Choices and why:**
+- Versions pinned: n8n `2.44.4` (same as the WooCommerce stack), Prism `5.15.10`, cloudflared `2026.10.3` (three weeks old, not the release from the day before), uv `0.12.5`.
+- n8n on port **5679**, so it never clashes with the WooCommerce stack's n8n on 5678. Its own volume.
+- `N8N_EDITOR_BASE_URL=http://localhost:5679`, so Google's OAuth callback is `http://localhost:5679/rest/oauth2-credential/callback`, matching Client A in `GOOGLE-SETUP.md`. Check it on n8n's credential screen in Task 8.
+- `WEBHOOK_URL` = the tunnel address. The script starts the tunnel first, reads its address from the logs, then starts n8n with it. So webhook URLs n8n shows are the public ones Meta needs.
+- `N8N_ENCRYPTION_KEY` is made once by the script with `openssl rand -hex 32` and kept in `.env`; never printed.
+- **Buildium spec:** developer.buildium.com is a Redoc page with the spec embedded. `get_buildium_spec.py` pulls it out (OpenAPI 3.0.4, "Open API, powered by Buildium v1", 298 paths) and checks the three endpoints we use are there. The spec is Buildium's, so it is downloaded, not committed.
+- **Demo data:** Prism's default answers are placeholders ("string", minus two billion). So the script writes `mocks/buildium-demo.json`: the same spec with Maple Street's three invented listings (Oak Avenue 2B $1,850, Elm Street 1A $1,450, Birch Court 3C $2,300) set as response examples. Field names follow Buildium's schemas (`ListingMessage`, `ContactRequestTaskPostMessage`).
+- Buildium contact request, from the spec: required `Title`, `AssignedToUserId`, `Priority` (Low/Normal/High), `TaskStatus` (New/...), `ContactDetail` (needs `FirstName`). The mock refuses a request without them (422). Task 8 must send them.
+
+**Problems hit and fixed:**
+- **`.env` had no newline at the end** (his notes are comment lines at the bottom), so the first key got appended onto the last comment line. Fixed the line without printing values, and the script now adds a newline first.
+- `set -euo pipefail` killed the script while it waited for the tunnel address (grep with no match = error). Fixed with `|| true`.
+- **Prism 5.15.10 crashes in its default multi-process mode** (`Cannot read properties of undefined (reading 'isPrimary')`). Fixed with `--multiprocess=false`.
+- Prism publishes amd64 only; it runs under emulation on Apple silicon (`platform: linux/amd64`, to silence the warning).
+
+**Verified (12 Nov):** `/health` → `{"ok":true}`; n8n editor 200 on 5679; n8n through the tunnel 200; mock listings return the three invented units; a contact request with the required fields returns `Id 5001`; from inside n8n, `BRAIN_URL/health` and `BUILDIUM_URL/v1/rentals/units/listings` both answer; n8n's `WEBHOOK_URL` is the tunnel address.
+
+**Next: Task 8, the n8n workflows.** Needs from him: the n8n owner account (first visit to localhost:5679), Google Client A ID and secret (typed into n8n), and later Meta app ID and secret, and Clio.

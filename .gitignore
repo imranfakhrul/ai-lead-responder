@@ -5,3 +5,5 @@ __pycache__/
 *.db
 .pytest_cache/
 data/
+mocks/*.json
+!mocks/demo-data.json

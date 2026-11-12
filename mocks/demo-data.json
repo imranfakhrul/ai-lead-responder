@@ -1,0 +1,40 @@
+{
+  "_note": "Invented data for the Maple Street Property Management demo. Field names follow Buildium's published spec (ListingMessage, ContactRequestTask, Applicant).",
+  "listings": [
+    {
+      "ListingDate": "2026-11-01", "Rent": 1850, "Deposit": 1850, "LeaseTerms": "12 months",
+      "AvailableDate": "2026-12-01", "IsManagedExternally": false, "RentalApplicationUrl": "",
+      "Contact": {"Id": 1, "Name": "Maple Street Leasing", "Email": "leasing@maplestreet.example", "PhoneNumber": "", "Website": ""},
+      "Property": {"Id": 101, "Name": "Oak Avenue Apartments", "NumberUnits": 12, "YearBuilt": 1998,
+                   "Address": {"AddressLine1": "240 Oak Avenue", "City": "Springfield", "State": "MA", "PostalCode": "01103", "Country": "UnitedStates"},
+                   "Features": ["Laundry room", "Off-street parking"], "IncludedInRent": ["Water", "Trash"]},
+      "Unit": {"Id": 1012, "UnitNumber": "2B", "UnitBedrooms": "TwoBed", "UnitBathrooms": "OneBath", "UnitSize": 850, "MarketRent": 1850,
+               "Description": "Second-floor two-bedroom. Cats allowed, no dogs.", "Features": ["Dishwasher", "Hardwood floors"],
+               "Address": {"AddressLine1": "240 Oak Avenue, Unit 2B", "City": "Springfield", "State": "MA", "PostalCode": "01103", "Country": "UnitedStates"}}
+    },
+    {
+      "ListingDate": "2026-11-05", "Rent": 1450, "Deposit": 1450, "LeaseTerms": "12 months",
+      "AvailableDate": "2026-11-20", "IsManagedExternally": false, "RentalApplicationUrl": "",
+      "Contact": {"Id": 1, "Name": "Maple Street Leasing", "Email": "leasing@maplestreet.example", "PhoneNumber": "", "Website": ""},
+      "Property": {"Id": 102, "Name": "Elm Street Flats", "NumberUnits": 8, "YearBuilt": 2005,
+                   "Address": {"AddressLine1": "18 Elm Street", "City": "Springfield", "State": "MA", "PostalCode": "01105", "Country": "UnitedStates"},
+                   "Features": ["Bike storage"], "IncludedInRent": ["Heat"]},
+      "Unit": {"Id": 1021, "UnitNumber": "1A", "UnitBedrooms": "OneBed", "UnitBathrooms": "OneBath", "UnitSize": 620, "MarketRent": 1450,
+               "Description": "Ground-floor one-bedroom. No pets.", "Features": ["Patio"],
+               "Address": {"AddressLine1": "18 Elm Street, Unit 1A", "City": "Springfield", "State": "MA", "PostalCode": "01105", "Country": "UnitedStates"}}
+    },
+    {
+      "ListingDate": "2026-11-08", "Rent": 2300, "Deposit": 2300, "LeaseTerms": "12 months",
+      "AvailableDate": "2027-01-01", "IsManagedExternally": false, "RentalApplicationUrl": "",
+      "Contact": {"Id": 1, "Name": "Maple Street Leasing", "Email": "leasing@maplestreet.example", "PhoneNumber": "", "Website": ""},
+      "Property": {"Id": 103, "Name": "Birch Court", "NumberUnits": 6, "YearBuilt": 2012,
+                   "Address": {"AddressLine1": "5 Birch Court", "City": "Springfield", "State": "MA", "PostalCode": "01108", "Country": "UnitedStates"},
+                   "Features": ["Garage parking"], "IncludedInRent": []},
+      "Unit": {"Id": 1033, "UnitNumber": "3C", "UnitBedrooms": "ThreeBed", "UnitBathrooms": "TwoBath", "UnitSize": 1200, "MarketRent": 2300,
+               "Description": "Top-floor three-bedroom. Cats and dogs allowed, pet fee applies.", "Features": ["In-unit laundry", "Balcony"],
+               "Address": {"AddressLine1": "5 Birch Court, Unit 3C", "City": "Springfield", "State": "MA", "PostalCode": "01108", "Country": "UnitedStates"}}
+    }
+  ],
+  "contact_request_created": {"Id": 5001, "Title": "Showing request", "TaskStatus": "New", "Priority": "Normal"},
+  "applicant_created": {"Id": 7001, "FirstName": "Demo", "LastName": "Applicant"}
+}
