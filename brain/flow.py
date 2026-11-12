@@ -1,0 +1,135 @@
+"""Handles one inbound message from start to finish and tells n8n what to do next."""
+
+from datetime import datetime, timedelta
+from typing import Literal
+
+from pydantic import BaseModel
+
+from brain.business import Business
+from brain.decide import Decider
+from brain.guard import guard_prices
+from brain.runlog import RunLog
+from brain.slots import format_slot, free_slots, overlaps
+from brain.store import Store
+
+HOLDING_ERROR = "Thanks for your message — we'll get back to you within the hour."
+NO_SLOTS = "The team will contact you shortly with times that work."
+SLOT_TAKEN = "That time was just taken — here are the next three."
+
+
+class Inbound(BaseModel):
+    channel: Literal["form", "email", "whatsapp"]
+    message_id: str
+    sender: str  # email address or E.164 phone
+    name: str | None = None
+    email: str | None = None
+    phone: str | None = None
+    text: str
+    received_at: datetime
+    business_id: str
+    busy: list[tuple[datetime, datetime]] = []  # from the calendar's free/busy, next 14 days
+    catalog: list[dict] = []  # live listings, property businesses only
+
+
+class Outbound(BaseModel):
+    action: Literal["reply", "offer_slots", "book", "ignore", "holding_reply"]
+    reply_text: str | None = None
+    slot_to_book: datetime | None = None
+    hot: bool = False
+    alert_owner: bool = False
+    lead: dict = {}
+    summary: str = ""
+    conversation_id: int | None = None
+    run_id: int
+
+
+class UnknownBusiness(KeyError):
+    pass
+
+
+def _contact_facts(inbound: Inbound) -> dict:
+    facts = {"name": inbound.name, "email": inbound.email, "phone": inbound.phone}
+    if inbound.channel == "whatsapp" and not inbound.phone:
+        facts["phone"] = inbound.sender
+    if inbound.channel == "email" and not inbound.email:
+        facts["email"] = inbound.sender
+    return {k: v for k, v in facts.items() if v}
+
+
+def _slot_list(slots: list[datetime], business: Business) -> str:
+    numbered = "\n".join(f"{n}. {format_slot(s, business)}" for n, s in enumerate(slots, start=1))
+    return f"{numbered}\nReply 1, 2 or 3."
+
+
+def handle_inbound(inbound: Inbound, store: Store, decider: Decider,
+                   businesses: dict[str, Business], now: datetime) -> Outbound:
+    business = businesses.get(inbound.business_id)
+    if business is None:
+        raise UnknownBusiness(inbound.business_id)
+    booking_word = "consult" if business.kind == "law" else "showing"
+    log = RunLog(store)
+    run = log.start()
+
+    with log.step(run, "Message received", inbound.channel):
+        duplicate = store.seen_message(inbound.channel, inbound.message_id)
+    if duplicate:
+        return Outbound(action="ignore", run_id=run)
+
+    conv = store.get_or_create_conversation(business.id, inbound.channel, inbound.sender, inbound.received_at)
+    store.set_run_conversation(run, conv.id)
+    store.add_message(conv.id, "lead", inbound.text, inbound.received_at)
+    lead = {**conv.lead, **_contact_facts(inbound)}
+    store.update_conversation(conv.id, lead=lead)
+    conv = store.get_conversation(conv.id)
+
+    def finish(action, reply_text=None, *, hot=False, alert=False, summary="", slot=None) -> Outbound:
+        if reply_text:
+            store.add_message(conv.id, "agent", reply_text, now)
+        return Outbound(action=action, reply_text=reply_text, slot_to_book=slot, hot=hot,
+                        alert_owner=alert or hot, lead=store.get_conversation(conv.id).lead,
+                        summary=summary, conversation_id=conv.id, run_id=run)
+
+    try:
+        with log.step(run, "Reads intent", "Gemini"):
+            d = decider.decide(business, conv, inbound.catalog or None)
+    except Exception:
+        return finish("holding_reply", HOLDING_ERROR, alert=True, summary="AI unavailable — reply needed")
+
+    lead.update({f.field: f.value for f in d.lead_updates})
+    hot = d.hot or conv.hot
+    store.update_conversation(conv.id, lead=lead, hot=hot)
+    if d.intent == "spam":
+        store.update_conversation(conv.id, stage="spam")
+        return finish("ignore", summary="spam")
+
+    with log.step(run, "Checks price", "price list and live listings"):
+        reply, _changed = guard_prices(d.reply, business.allowed_amounts(inbound.catalog))
+
+    # The lead picked one of the times already offered
+    if d.intent == "slot_choice" and d.chosen_slot is not None and 0 <= d.chosen_slot < len(conv.offered_slots):
+        chosen = datetime.fromisoformat(conv.offered_slots[d.chosen_slot])
+        with log.step(run, f"Books the {booking_word}", format_slot(chosen, business)):
+            end = chosen + timedelta(minutes=business.slot_minutes)
+            taken = any(overlaps((chosen, end), b) for b in inbound.busy)
+        if not taken:
+            text = f"You're booked: {format_slot(chosen, business)}. You'll get a confirmation shortly."
+            return finish("book", text, hot=hot, summary=d.summary, slot=chosen)
+        slots = free_slots(business, inbound.busy, now)
+        store.update_conversation(conv.id, offered_slots=[s.isoformat() for s in slots], stage="slots_offered")
+        if not slots:
+            return finish("reply", NO_SLOTS, hot=hot, alert=True, summary=d.summary)
+        return finish("offer_slots", f"{SLOT_TAKEN}\n{_slot_list(slots, business)}", hot=hot, summary=d.summary)
+
+    # Everything needed is known and no times are out yet
+    if not d.missing and conv.stage not in ("slots_offered", "booked"):
+        with log.step(run, "Offers times", f"{booking_word}, {business.timezone}"):
+            slots = free_slots(business, inbound.busy, now)
+        if not slots:
+            return finish("reply", f"{reply}\n{NO_SLOTS}", hot=hot, alert=True, summary=d.summary)
+        store.update_conversation(conv.id, offered_slots=[s.isoformat() for s in slots], stage="slots_offered")
+        return finish("offer_slots", f"{reply}\nHere are three times for a {booking_word}:\n"
+                                     f"{_slot_list(slots, business)}", hot=hot, summary=d.summary)
+
+    if conv.stage == "new":
+        store.update_conversation(conv.id, stage="qualifying")
+    return finish("reply", reply, hot=hot, summary=d.summary)

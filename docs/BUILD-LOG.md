@@ -108,3 +108,55 @@ Plan: `docs/plans/2026-11-12-ai-lead-responder.md` · Case studies: `docs/case-s
 - **Unverified until the first live run:** that Gemini accepts this schema shape (`Literal`, `int | None`, the list of pairs)
 
 **Check it:** `uv run pytest tests/test_decide.py` → 9 passed (fake client, no network). Live: `uv run python evals/run_eval.py`.
+
+---
+
+## Task 6 — The inbound flow and the brain's HTTP API (12 Nov 2026)
+
+**What exists**
+- `brain/flow.py` — `handle_inbound(inbound, store, decider, businesses, now)` handles one message start to finish and returns an `Outbound` telling n8n what to do
+- `brain/api.py` — FastAPI app: `POST /inbound`, `POST /booked`, `GET /runs/{run_id}`, `GET /health`; `create_app(...)` for tests, `app_from_env()` for the server
+
+**The order inside `handle_inbound`** (each named step is timed in the run log)
+1. Unknown `business_id` → error (HTTP 404)
+2. **Message received** — a duplicate delivery → `ignore`
+3. Save the message; add name, email and phone from the channel (WhatsApp sender = phone, email sender = email)
+4. **Reads intent** — the Gemini decision. Any failure → `holding_reply` ("Thanks for your message — we'll get back to you within the hour.") and the owner is alerted
+5. Save new lead facts; spam → stage `spam`, `ignore`
+6. **Checks price** — the price guard (Task 4), using the price list plus the live listings sent with the message
+7. The lead picked an offered time → **Books the consult / showing**: still free → `book` with the slot; taken meanwhile → three new times, starting "That time was just taken — here are the next three."
+8. Nothing missing and no times out yet → **Offers times**: the AI's reply plus a numbered list of three times and "Reply 1, 2 or 3."
+9. Otherwise → `reply` with the AI's (guarded) text
+10. `alert_owner` is true for hot leads, holding replies, and when no free time exists in 14 days
+
+**What n8n sends and gets** (the contract for Task 8)
+- Sends `Inbound`: `channel`, `message_id`, `sender`, `name`, `email`, `phone`, `text`, `received_at`, `business_id`, `busy` (calendar free/busy), `catalog` (live listings, property only)
+- Gets `Outbound`: `action` (`reply` / `offer_slots` / `book` / `ignore` / `holding_reply`), `reply_text`, `slot_to_book`, `hot`, `alert_owner`, `lead`, `summary`, `conversation_id`, `run_id`
+- After creating the calendar event, n8n calls `POST /booked` with `conversation_id`, `slot`, `event_id`
+
+**Decisions and why**
+- *The booking confirmation is written by code, not the AI* ("You're booked: Fri 13 Nov, 4:00 PM (New York time)…"), so the AI can never claim a booking that did not happen. n8n must send it only after the calendar event is created.
+- *Times are always computed fresh from the calendar*, never invented by the AI.
+- *Booking wording follows the business*: "consult" for the law firm, "showing" for the property manager.
+- *`now` is passed in*, so tests control the clock.
+
+**Check it:** `uv run pytest` → 50 passed (fake AI, no network).
+
+---
+
+## Where things stand after the brain (12 Nov 2026)
+
+**Built:** Tasks 1–6. 50 tests pass, all without network or cost. Each task is its own commit.
+
+**Run the server locally** (needs `GEMINI_API_KEY` in `.env`; `app_from_env` creates the Gemini client at start):
+```sh
+set -a; . ./.env; set +a
+uv run uvicorn brain.api:app_from_env --factory --port 8100
+curl -s localhost:8100/health
+```
+
+**Open items**
+- `GEMINI_API_KEY` is empty → the live eval (`uv run python evals/run_eval.py`, about 12 short paid calls) has not run. It is also the first real check that Gemini accepts the `Decision` schema.
+- WhatsApp: the permanent system-user token is still to make (the temporary one expires in about a day); Meta App ID and App secret are not in `.env` yet.
+- Clio: trial and developer-account application not started; Clio Manage endpoint names still to confirm in Clio's own reference.
+- Next build steps: Task 7 (Docker: brain + n8n + Buildium mock + tunnel), Task 8 (n8n workflows), Task 9 (export and portfolio page).
