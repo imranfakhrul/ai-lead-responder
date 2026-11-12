@@ -158,3 +158,36 @@ def test_api_booked_marks_conversation(tmp_path):
     assert r.status_code == 200
     conv = store.get_conversation(cid)
     assert conv.stage == "booked" and conv.booked_slot == "2026-11-11T12:30:00-05:00"
+
+
+# --- what n8n needs back (Task 8) ---
+
+def test_first_message_is_new_and_later_is_not(store):
+    first = handle_inbound(msg(), store, FakeDecider(decision()), BUSINESSES, NOW)
+    second = handle_inbound(msg(text="I'm in Mexico", mid="m2"), store, FakeDecider(decision()), BUSINESSES, NOW)
+    assert first.is_new and not second.is_new
+    assert first.business_id == "harbor-point-law"
+
+
+def test_book_gives_slot_end_from_business_slot_length(store):
+    out = _offer_then_pick(store)
+    assert out.slot_end == out.slot_to_book + timedelta(minutes=30)
+
+
+def test_api_add_step_appends_to_run(tmp_path):
+    client = TestClient(create_app(Store(tmp_path / "t.db"), FakeDecider(decision()), BUSINESSES))
+    run_id = client.post("/inbound", json=msg().model_dump(mode="json")).json()["run_id"]
+    r = client.post(f"/runs/{run_id}/steps", json={"name": "Logs the enquiry in Buildium",
+                                                   "detail": "task 5001", "ms": 120, "ok": True})
+    assert r.status_code == 200
+    assert client.get(f"/runs/{run_id}").json()[-1] == {"name": "Logs the enquiry in Buildium",
+                                                       "detail": "task 5001", "ms": 120, "ok": True}
+
+
+def test_api_links_saved_and_returned_on_next_message(tmp_path):
+    client = TestClient(create_app(Store(tmp_path / "t.db"), FakeDecider(decision(), decision()), BUSINESSES))
+    cid = client.post("/inbound", json=msg().model_dump(mode="json")).json()["conversation_id"]
+    assert client.post(f"/conversations/{cid}/links", json={"buildium_task_id": "5001"}).status_code == 200
+    nxt = client.post("/inbound", json=msg(mid="m2").model_dump(mode="json")).json()
+    assert nxt["links"] == {"buildium_task_id": "5001"}
+    assert client.post("/conversations/999/links", json={"x": "1"}).status_code == 404

@@ -73,3 +73,11 @@ def test_step_failure_is_recorded_and_reraised(store):
     (step,) = store.get_run(run)
     assert step["ok"] is False
     assert "gemini down" in step["detail"]
+
+
+def test_links_merge(tmp_path):
+    s = Store(tmp_path / "s.db")
+    c = s.get_or_create_conversation("b", "form", "a@x.com", datetime(2026, 11, 11, tzinfo=timezone.utc))
+    s.set_links(c.id, {"clio_lead": "1"})
+    s.set_links(c.id, {"buildium_task_id": "5001"})
+    assert s.get_conversation(c.id).links == {"clio_lead": "1", "buildium_task_id": "5001"}

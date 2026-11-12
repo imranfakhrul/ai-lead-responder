@@ -35,12 +35,16 @@ class Outbound(BaseModel):
     action: Literal["reply", "offer_slots", "book", "ignore", "holding_reply"]
     reply_text: str | None = None
     slot_to_book: datetime | None = None
+    slot_end: datetime | None = None
     hot: bool = False
     alert_owner: bool = False
     lead: dict = {}
     summary: str = ""
     conversation_id: int | None = None
     run_id: int
+    business_id: str = ""
+    is_new: bool = False  # first message of this conversation: connectors create the lead record
+    links: dict = {}  # record ids already created in the business's software
 
 
 class UnknownBusiness(KeyError):
@@ -73,7 +77,7 @@ def handle_inbound(inbound: Inbound, store: Store, decider: Decider,
     with log.step(run, "Message received", inbound.channel):
         duplicate = store.seen_message(inbound.channel, inbound.message_id)
     if duplicate:
-        return Outbound(action="ignore", run_id=run)
+        return Outbound(action="ignore", run_id=run, business_id=business.id)
 
     conv = store.get_or_create_conversation(business.id, inbound.channel, inbound.sender, inbound.received_at)
     store.set_run_conversation(run, conv.id)
@@ -81,13 +85,17 @@ def handle_inbound(inbound: Inbound, store: Store, decider: Decider,
     lead = {**conv.lead, **_contact_facts(inbound)}
     store.update_conversation(conv.id, lead=lead)
     conv = store.get_conversation(conv.id)
+    is_new = sum(1 for role, _, _ in conv.messages if role == "lead") == 1
 
     def finish(action, reply_text=None, *, hot=False, alert=False, summary="", slot=None) -> Outbound:
         if reply_text:
             store.add_message(conv.id, "agent", reply_text, now)
-        return Outbound(action=action, reply_text=reply_text, slot_to_book=slot, hot=hot,
-                        alert_owner=alert or hot, lead=store.get_conversation(conv.id).lead,
-                        summary=summary, conversation_id=conv.id, run_id=run)
+        latest = store.get_conversation(conv.id)
+        return Outbound(action=action, reply_text=reply_text, slot_to_book=slot,
+                        slot_end=slot + timedelta(minutes=business.slot_minutes) if slot else None,
+                        hot=hot, alert_owner=alert or hot, lead=latest.lead, summary=summary,
+                        conversation_id=conv.id, run_id=run, business_id=business.id,
+                        is_new=is_new, links=latest.links)
 
     try:
         with log.step(run, "Reads intent", "Gemini"):

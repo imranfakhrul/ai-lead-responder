@@ -42,6 +42,7 @@ class Conversation:
     offered_slots: list[str] = field(default_factory=list)
     booked_slot: str | None = None
     hot: bool = False
+    links: dict = field(default_factory=dict)  # record ids in the business's software, e.g. buildium_task_id
     messages: list[tuple[str, str, str]] = field(default_factory=list)  # (role, text, at ISO)
 
 
@@ -50,6 +51,10 @@ class Store:
         self.db = sqlite3.connect(db_path, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(_SCHEMA)
+        cols = {r["name"] for r in self.db.execute("PRAGMA table_info(conversations)")}
+        if "links" not in cols:  # added in Task 8; older databases get the column here
+            self.db.execute("ALTER TABLE conversations ADD COLUMN links TEXT NOT NULL DEFAULT '{}'")
+            self.db.commit()
 
     def seen_message(self, channel: str, message_id: str) -> bool:
         """Records the message id. True if it had been recorded before (a duplicate delivery)."""
@@ -81,7 +86,7 @@ class Store:
         return Conversation(
             id=r["id"], business_id=r["business_id"], channel=r["channel"], sender=r["sender"],
             stage=r["stage"], lead=json.loads(r["lead"]), offered_slots=json.loads(r["offered_slots"]),
-            booked_slot=r["booked_slot"], hot=bool(r["hot"]),
+            booked_slot=r["booked_slot"], hot=bool(r["hot"]), links=json.loads(r["links"]),
             messages=[(m["role"], m["text"], m["at"]) for m in msgs])
 
     def add_message(self, conversation_id: int, role: Literal["lead", "agent"], text: str,
@@ -101,6 +106,12 @@ class Store:
             elif name == "hot":
                 value = int(value)
             self.db.execute(f"UPDATE conversations SET {name}=? WHERE id=?", (value, conversation_id))
+        self.db.commit()
+
+    def set_links(self, conversation_id: int, links: dict) -> None:
+        """Merges record ids from the business's software into the conversation."""
+        merged = {**self.get_conversation(conversation_id).links, **links}
+        self.db.execute("UPDATE conversations SET links=? WHERE id=?", (json.dumps(merged), conversation_id))
         self.db.commit()
 
     # --- run log storage (used by brain.runlog) ---

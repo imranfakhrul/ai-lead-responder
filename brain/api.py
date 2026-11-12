@@ -15,6 +15,13 @@ from brain.store import Store
 ROOT = Path(__file__).resolve().parent.parent
 
 
+class Step(BaseModel):
+    name: str
+    detail: str = ""
+    ms: int = 0
+    ok: bool = True
+
+
 class Booked(BaseModel):
     conversation_id: int
     slot: str  # ISO time of the booked slot
@@ -42,6 +49,20 @@ def create_app(store: Store, decider: Decider, businesses: dict[str, Business]) 
         except KeyError:
             raise HTTPException(status_code=404, detail="unknown conversation")
         store.update_conversation(b.conversation_id, stage="booked", booked_slot=b.slot)
+        return {"ok": True}
+
+    @app.post("/conversations/{conversation_id}/links")
+    def links(conversation_id: int, links: dict[str, str]) -> dict:
+        try:
+            store.set_links(conversation_id, links)
+        except KeyError:
+            raise HTTPException(status_code=404, detail="unknown conversation")
+        return {"ok": True}
+
+    @app.post("/runs/{run_id}/steps")
+    def add_step(run_id: int, step: Step) -> dict:
+        """n8n adds its own steps (calendar, Clio, Buildium) to the run log the portfolio page shows."""
+        store.add_step(run_id, step.name, step.detail, step.ms, step.ok)
         return {"ok": True}
 
     @app.get("/runs/{run_id}")
