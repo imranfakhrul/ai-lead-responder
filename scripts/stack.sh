@@ -4,6 +4,7 @@
 #   scripts/stack.sh down    stop everything (data is kept)
 #   scripts/stack.sh url     print the current tunnel address
 #   scripts/stack.sh logs X  follow one service's logs (brain, n8n, buildium-mock, tunnel)
+#   scripts/stack.sh testmode on|off   on = brain answers with a script, no Gemini (replies start "[test reply")
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -40,5 +41,12 @@ case "${1:-}" in
   down) docker compose down ;;
   url)  tunnel_url ;;
   logs) docker compose logs -f "${2:?which service?}" ;;
-  *)    sed -n '2,6p' "$0"; exit 1 ;;
+  testmode)
+    case "${2:-}" in
+      on)  BRAIN_DECIDER=scripted docker compose up -d --wait brain >/dev/null 2>&1 && echo "Test mode ON: no AI, replies start with [test reply]." ;;
+      off) docker compose up -d --wait brain >/dev/null 2>&1 && echo "Test mode OFF: replies come from Gemini." ;;
+      *)   if [ "$(docker compose exec -T brain printenv BRAIN_DECIDER 2>/dev/null)" = "scripted" ]; then
+             echo "Test mode: ON (no AI)"; else echo "Test mode: OFF (Gemini)"; fi ;;
+    esac ;;
+  *)    sed -n '2,7p' "$0"; exit 1 ;;
 esac
