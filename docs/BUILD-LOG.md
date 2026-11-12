@@ -253,3 +253,23 @@ He created the Google Calendar and Gmail credentials in n8n (Client A) and put b
 - Run-log errors were the full Gemini JSON (hundreds of characters). Now only the first sentence, e.g. "429 RESOURCE_EXHAUSTED".
 
 **Left from testing:** test events in both demo calendars (Fri 13 Nov) and test conversations in the brain's database; delete the events by hand if they get in the way. Small polish for later: "Adds it to Google Calendar" shows 0 ms (not timed), and the "Reads intent" step says "Gemini" even in test mode.
+
+## Task 8, rebuilt — one workflow per business (12 Nov 2026)
+
+**Why.** His decision: each business is its own case study with its own screenshot. The first build had one shared handler with "law or property?" switches inside, so a law-firm screenshot would show Buildium and listings. Now each business has one complete workflow on one canvas, named in its own words, plus its own error alert.
+
+| Workflow | Nodes, left to right |
+|---|---|
+| **Harbor Point Immigration Law — lead responder** (webhook `/webhook/harbor-point-lead`) | Website form → Read the form → Complete? (no → Ask to fix the form) → Check free times → Prepare for the AI → Ask the AI → Book consult? → Add to calendar → Mark as booked → Reply on the website → New message? → Log lead in Clio (placeholder until Clio access) → Urgent? → Alert the owner |
+| **Maple Street Property Management — lead responder** (webhook `/webhook/maple-street-lead`) | Website form → Read the form → Complete? → Check free times → Get live listings → Prepare for the AI → Ask the AI → Book showing? → Add to calendar → Mark as booked → Reply on the website → New message? → Plan the Buildium update → New enquiry? → Log enquiry in Buildium → Save Buildium record / Showing booked? → Add showing in Buildium → Note it → Buildium done → Urgent? → Alert the owner |
+| **… — error alert** (one per business) | On error → Email the owner ("Lead responder stopped — <business>") |
+
+- The reply now goes to the website **before** the Clio/Buildium logging and the owner alert, so the lead waits less.
+- Fewer plumbing nodes: the brain logs "Adds it to Google Calendar" itself when `/booked` gets a `run_id` (and times it from its own answer to the calendar call), and `/conversations/{id}/links` takes `run_id`, `step`, `ms` to log the Buildium steps. 60 tests pass.
+- The five old workflows are **archived** in n8n by `n8n_sync.py` (not deleted; n8n's archive filter shows them). Their ids are in `RETIRED` in `make_workflows.py`.
+- Forms and `scripts/replay.py` now use each business's own webhook.
+- `scripts/stack.sh testmode on|off` now rebuilds the brain image. Before, it restarted the old image, so new brain code was missing (found when the run log lacked the calendar and Buildium steps).
+
+**Checked (test mode):** both businesses: offer → book → calendar event → run log shows every step including "Adds it to Google Calendar" (0.9 s) and, for Maple Street, "Logs the enquiry in Buildium" and "Adds the showing to Buildium"; duplicate → ignore; missing fields → 400 with reasons; brain stopped → the Maple Street error alert ran once.
+
+**For WhatsApp and email (next):** the WhatsApp test number can send to only one workflow at a time (one callback URL per Meta app). Plan: Harbor Point gets WhatsApp; switch it to Maple Street only for that recording.

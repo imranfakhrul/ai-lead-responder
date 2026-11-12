@@ -1,0 +1,522 @@
+{
+  "id": "LRharborPoint001",
+  "name": "Harbor Point Immigration Law — lead responder",
+  "nodes": [
+    {
+      "id": "ed0f364a-92d3-58a1-a4de-719e44b65b07",
+      "name": "Website form",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "harbor-point-lead",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "*"
+        }
+      },
+      "webhookId": "9d4a71f1-9d16-572a-ba4a-130b0c0438ec"
+    },
+    {
+      "id": "54cb7e79-5c60-57b7-ad80-35db9a244354",
+      "name": "Read the form",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// The website form's POST -> one message in the shape the AI service expects.\nconst b = $input.first().json.body || {};\nconst problems = [];\nif (!String(b.message || '').trim()) problems.push('message is empty');\nif (!b.email && !b.phone) problems.push('give an email or a phone number');\nif (problems.length) return [{ json: { valid: false, problems } }];\nreturn [{ json: { valid: true, started: Date.now(),\n  channel: 'form', message_id: String(b.message_id || $execution.id), sender: String(b.email || b.phone).toLowerCase(),\n  name: b.name || null, email: b.email || null, phone: b.phone || null, text: String(b.message).trim(),\n  received_at: new Date().toISOString(), business_id: 'harbor-point-law' } }];"
+      }
+    },
+    {
+      "id": "d347e69d-fd71-5584-8bd8-80dec5ba0743",
+      "name": "Complete?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "e9e13cc9-b2f5-5f18-b75c-e3da06cefa87",
+              "leftValue": "={{ $json.valid }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "cc6212ea-7cde-5276-be59-5bbfdeefb214",
+      "name": "Ask to fix the form",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        480
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, problems: $json.problems }) }}",
+        "options": {
+          "responseCode": 400
+        }
+      }
+    },
+    {
+      "id": "cf1799b6-d582-5d8c-8c5c-89ec35c432d6",
+      "name": "Check free times",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        280
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://www.googleapis.com/calendar/v3/freeBusy",
+        "options": {
+          "timeout": 30000
+        },
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleCalendarOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ timeMin: new Date().toISOString(), timeMax: new Date(Date.now() + 14 * 864e5).toISOString(), items: [{ id: $env.CALENDAR_HARBOR_POINT }] }) }}"
+      },
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "id": "",
+          "name": "Google Calendar account"
+        }
+      }
+    },
+    {
+      "id": "190d9426-c85c-5cc8-9b31-f5d06270ad14",
+      "name": "Prepare for the AI",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        280
+      ],
+      "parameters": {
+        "jsCode": "const cal = $('Check free times').first().json.calendars?.[$env.CALENDAR_HARBOR_POINT];\nif (!cal) throw new Error('Google Calendar returned no free/busy data — check the calendar id in .env');\nif (cal.errors?.length) throw new Error('Google Calendar free/busy: ' + JSON.stringify(cal.errors));\nconst busy = (cal.busy || []).map(b => [b.start, b.end]);\n\nconst { valid, started, ...message } = $('Read the form').first().json;\nreturn [{ json: { ...message, busy } }];"
+      }
+    },
+    {
+      "id": "0de15c1c-f093-5597-ac60-290b5f649e75",
+      "name": "Ask the AI",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        280
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.BRAIN_URL }}/inbound",
+        "options": {
+          "timeout": 60000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}"
+      }
+    },
+    {
+      "id": "4bba4044-8db9-5ae0-8821-f8f2d9a0bbba",
+      "name": "Book consult?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1320,
+        280
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "a8db82a3-845e-5a7b-9a7f-2f08d503578d",
+              "leftValue": "={{ $json.action }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "book"
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "4a4c16a0-be1d-563e-bfc1-61f89201dfe9",
+      "name": "Add to calendar",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        140
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://www.googleapis.com/calendar/v3/calendars/{{ encodeURIComponent($env.CALENDAR_HARBOR_POINT) }}/events",
+        "options": {
+          "timeout": 30000
+        },
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleCalendarOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ summary: ($json.lead.name || 'New lead') + ' — consult', description: [$json.summary, 'Email: ' + ($json.lead.email || '-'), 'Phone: ' + ($json.lead.phone || '-')].join('\\n'), start: { dateTime: $json.slot_to_book }, end: { dateTime: $json.slot_end } }) }}"
+      },
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "id": "",
+          "name": "Google Calendar account"
+        }
+      }
+    },
+    {
+      "id": "51b33eb7-7fab-56ef-b50e-1b913dd30929",
+      "name": "Mark as booked",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1760,
+        140
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.BRAIN_URL }}/booked",
+        "options": {
+          "timeout": 30000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ conversation_id: $('Ask the AI').first().json.conversation_id, slot: $('Ask the AI').first().json.slot_to_book, event_id: $json.id, run_id: $('Ask the AI').first().json.run_id }) }}"
+      }
+    },
+    {
+      "id": "999cb23b-ed4e-569f-a925-53d4c9b32bed",
+      "name": "Reply on the website",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1980,
+        280
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, action: $('Ask the AI').first().json.action, reply: $('Ask the AI').first().json.reply_text, run_id: $('Ask the AI').first().json.run_id }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "009ff45c-e28a-5bdc-91dd-46bad6d4add8",
+      "name": "New message?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2200,
+        280
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c19c2ef9-9a6b-558f-94f8-c9313df730ed",
+              "leftValue": "={{ $('Ask the AI').first().json.action }}",
+              "operator": {
+                "type": "string",
+                "operation": "notEquals"
+              },
+              "rightValue": "ignore"
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "8527dd73-734a-5c87-bc8f-9f9bbc4c1d6e",
+      "name": "Log lead in Clio",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2420,
+        200
+      ],
+      "parameters": {
+        "jsCode": "// Clio Grow (new lead) and Clio Manage (contact, intake note, consult on the calendar).\n// Connects once his Clio trial and developer app exist; until then the lead is not sent anywhere.\nreturn [{ json: { ...$('Ask the AI').first().json, clio: 'not connected yet' } }];"
+      }
+    },
+    {
+      "id": "51c5c145-c537-5b3a-9a91-5a0dd3317c76",
+      "name": "Urgent?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2640,
+        200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "813a28a8-abec-57aa-9fc3-f0eccd8a6cab",
+              "leftValue": "={{ $('Ask the AI').first().json.alert_owner }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "eada2d08-57ef-5de1-9184-3e748ae77d5f",
+      "name": "Alert the owner",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        2860,
+        120
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $env.OWNER_ALERT_EMAIL }}",
+        "subject": "={{ ($('Ask the AI').first().json.hot ? 'Urgent lead' : 'Lead needs a reply') + ' — Harbor Point Immigration Law' }}",
+        "emailType": "text",
+        "message": "={{ [$('Ask the AI').first().json.summary, '', 'Name: ' + ($('Ask the AI').first().json.lead.name || '-'), 'Email: ' + ($('Ask the AI').first().json.lead.email || '-'), 'Phone: ' + ($('Ask the AI').first().json.lead.phone || '-'), 'Last reply sent: ' + ($('Ask the AI').first().json.reply_text || '-'), 'Run log: http://localhost:8100/runs/' + $('Ask the AI').first().json.run_id].join('\\n') }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "",
+          "name": "Gmail account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Website form": {
+      "main": [
+        [
+          {
+            "node": "Read the form",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read the form": {
+      "main": [
+        [
+          {
+            "node": "Complete?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Complete?": {
+      "main": [
+        [
+          {
+            "node": "Check free times",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ask to fix the form",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check free times": {
+      "main": [
+        [
+          {
+            "node": "Prepare for the AI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare for the AI": {
+      "main": [
+        [
+          {
+            "node": "Ask the AI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask the AI": {
+      "main": [
+        [
+          {
+            "node": "Book consult?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Book consult?": {
+      "main": [
+        [
+          {
+            "node": "Add to calendar",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reply on the website",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Add to calendar": {
+      "main": [
+        [
+          {
+            "node": "Mark as booked",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark as booked": {
+      "main": [
+        [
+          {
+            "node": "Reply on the website",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reply on the website": {
+      "main": [
+        [
+          {
+            "node": "New message?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "New message?": {
+      "main": [
+        [
+          {
+            "node": "Log lead in Clio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log lead in Clio": {
+      "main": [
+        [
+          {
+            "node": "Urgent?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Urgent?": {
+      "main": [
+        [
+          {
+            "node": "Alert the owner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": "LRharborErrors01"
+  },
+  "active": false,
+  "isArchived": false,
+  "pinData": {}
+}

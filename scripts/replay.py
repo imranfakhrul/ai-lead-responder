@@ -4,7 +4,7 @@ Usage:
   python3 scripts/replay.py fixtures/form/law_enquiry.json fixtures/form/law_details.json fixtures/form/pick_slot_2.json
 Files are sent in order as one conversation: a file without business_id/email reuses the previous lead's.
 Each file gets a fresh message_id unless it sets one (set one and send twice to test the duplicate check).
---url changes the webhook (default http://localhost:5679/webhook/lead-form).
+Each business has its own workflow and webhook, chosen from business_id. --url overrides it.
 """
 
 import json
@@ -14,7 +14,8 @@ import urllib.error
 import urllib.request
 import uuid
 
-URL = "http://localhost:5679/webhook/lead-form"
+WEBHOOKS = {"harbor-point-law": "http://localhost:5679/webhook/harbor-point-lead",
+            "maple-street-pm": "http://localhost:5679/webhook/maple-street-lead"}
 
 
 def send(payload: dict, url: str) -> tuple[int, dict]:
@@ -32,7 +33,7 @@ def send(payload: dict, url: str) -> tuple[int, dict]:
 
 
 def main(argv: list[str]) -> int:
-    url = URL
+    url = None
     if "--url" in argv:
         i = argv.index("--url"); url = argv[i + 1]; argv = argv[:i] + argv[i + 2:]
     if not argv:
@@ -46,7 +47,7 @@ def main(argv: list[str]) -> int:
                     p[key] = last[key]
         p.setdefault("message_id", str(uuid.uuid4()))
         started = time.time()
-        status, body = send(p, url)
+        status, body = send(p, url or WEBHOOKS[p["business_id"]])
         print(f"\n--- {path}  [{status}, {time.time() - started:.1f}s]")
         print(f"lead:  {p['message']}")
         if body.get("ok"):

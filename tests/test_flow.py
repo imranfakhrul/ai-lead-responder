@@ -191,3 +191,34 @@ def test_api_links_saved_and_returned_on_next_message(tmp_path):
     nxt = client.post("/inbound", json=msg(mid="m2").model_dump(mode="json")).json()
     assert nxt["links"] == {"buildium_task_id": "5001"}
     assert client.post("/conversations/999/links", json={"x": "1"}).status_code == 404
+
+
+# --- fewer plumbing nodes on the n8n canvas: the brain logs these steps itself ---
+
+def test_api_booked_logs_calendar_step(tmp_path):
+    store = Store(tmp_path / "t.db")
+    client = TestClient(create_app(store, FakeDecider(decision()), BUSINESSES))
+    out = client.post("/inbound", json=msg().model_dump(mode="json")).json()
+    client.post("/booked", json={"conversation_id": out["conversation_id"], "slot": "2026-11-13T09:30:00-05:00",
+                                 "event_id": "evt-9", "run_id": out["run_id"], "ms": 240})
+    last = client.get(f"/runs/{out['run_id']}").json()[-1]
+    assert last == {"name": "Adds it to Google Calendar", "detail": "event evt-9", "ms": 240, "ok": True}
+
+
+def test_api_links_can_log_a_step(tmp_path):
+    client = TestClient(create_app(Store(tmp_path / "t.db"), FakeDecider(decision()), BUSINESSES))
+    out = client.post("/inbound", json=msg().model_dump(mode="json")).json()
+    r = client.post(f"/conversations/{out['conversation_id']}/links",
+                    params={"run_id": out["run_id"], "step": "Logs the enquiry in Buildium", "ms": 90},
+                    json={"buildium_task_id": "5001"})
+    assert r.status_code == 200
+    assert client.get(f"/runs/{out['run_id']}").json()[-1]["name"] == "Logs the enquiry in Buildium"
+
+
+def test_api_booked_times_the_calendar_step_itself(tmp_path):
+    client = TestClient(create_app(Store(tmp_path / "t.db"), FakeDecider(decision()), BUSINESSES))
+    out = client.post("/inbound", json=msg().model_dump(mode="json")).json()
+    client.post("/booked", json={"conversation_id": out["conversation_id"], "slot": "2026-11-13T09:30:00-05:00",
+                                 "event_id": "e1", "run_id": out["run_id"]})
+    step = client.get(f"/runs/{out['run_id']}").json()[-1]
+    assert step["name"] == "Adds it to Google Calendar" and 0 <= step["ms"] < 5000

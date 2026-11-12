@@ -43,8 +43,8 @@ case "${1:-}" in
   logs) docker compose logs -f "${2:?which service?}" ;;
   testmode)
     case "${2:-}" in
-      on)  BRAIN_DECIDER=scripted docker compose up -d --wait brain >/dev/null 2>&1 && echo "Test mode ON: no AI, replies start with [test reply]." ;;
-      off) docker compose up -d --wait brain >/dev/null 2>&1 && echo "Test mode OFF: replies come from Gemini." ;;
+      on)  BRAIN_DECIDER=scripted docker compose up -d --build --wait brain >/dev/null 2>&1 && echo "Test mode ON: no AI, replies start with [test reply]." ;;
+      off) docker compose up -d --build --wait brain >/dev/null 2>&1 && echo "Test mode OFF: replies come from Gemini." ;;
       *)   if [ "$(docker compose exec -T brain printenv BRAIN_DECIDER 2>/dev/null)" = "scripted" ]; then
              echo "Test mode: ON (no AI)"; else echo "Test mode: OFF (Gemini)"; fi ;;
     esac ;;

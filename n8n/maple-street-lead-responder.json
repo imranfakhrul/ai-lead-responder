@@ -1,0 +1,878 @@
+{
+  "id": "LRmapleStreet001",
+  "name": "Maple Street Property Management — lead responder",
+  "nodes": [
+    {
+      "id": "ed0f364a-92d3-58a1-a4de-719e44b65b07",
+      "name": "Website form",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "maple-street-lead",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "*"
+        }
+      },
+      "webhookId": "81fb6d99-e4d1-586f-8beb-a52a89898e1d"
+    },
+    {
+      "id": "54cb7e79-5c60-57b7-ad80-35db9a244354",
+      "name": "Read the form",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// The website form's POST -> one message in the shape the AI service expects.\nconst b = $input.first().json.body || {};\nconst problems = [];\nif (!String(b.message || '').trim()) problems.push('message is empty');\nif (!b.email && !b.phone) problems.push('give an email or a phone number');\nif (problems.length) return [{ json: { valid: false, problems } }];\nreturn [{ json: { valid: true, started: Date.now(),\n  channel: 'form', message_id: String(b.message_id || $execution.id), sender: String(b.email || b.phone).toLowerCase(),\n  name: b.name || null, email: b.email || null, phone: b.phone || null, text: String(b.message).trim(),\n  received_at: new Date().toISOString(), business_id: 'maple-street-pm' } }];"
+      }
+    },
+    {
+      "id": "d347e69d-fd71-5584-8bd8-80dec5ba0743",
+      "name": "Complete?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "e9e13cc9-b2f5-5f18-b75c-e3da06cefa87",
+              "leftValue": "={{ $json.valid }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "cc6212ea-7cde-5276-be59-5bbfdeefb214",
+      "name": "Ask to fix the form",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        480
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, problems: $json.problems }) }}",
+        "options": {
+          "responseCode": 400
+        }
+      }
+    },
+    {
+      "id": "cf1799b6-d582-5d8c-8c5c-89ec35c432d6",
+      "name": "Check free times",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        280
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://www.googleapis.com/calendar/v3/freeBusy",
+        "options": {
+          "timeout": 30000
+        },
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleCalendarOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ timeMin: new Date().toISOString(), timeMax: new Date(Date.now() + 14 * 864e5).toISOString(), items: [{ id: $env.CALENDAR_MAPLE_STREET }] }) }}"
+      },
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "id": "",
+          "name": "Google Calendar account"
+        }
+      }
+    },
+    {
+      "id": "5a957f2e-4c95-5fd3-8a99-050d9f660462",
+      "name": "Get live listings",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        280
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.BUILDIUM_URL }}/v1/rentals/units/listings",
+        "options": {
+          "timeout": 30000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-buildium-client-id",
+              "value": "={{ $env.BUILDIUM_CLIENT_ID }}"
+            },
+            {
+              "name": "x-buildium-client-secret",
+              "value": "={{ $env.BUILDIUM_CLIENT_SECRET }}"
+            }
+          ]
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "ba27372e-55ec-5b50-9bd3-fec2c41f50c5",
+      "name": "Prepare for the AI",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        280
+      ],
+      "parameters": {
+        "jsCode": "const cal = $('Check free times').first().json.calendars?.[$env.CALENDAR_MAPLE_STREET];\nif (!cal) throw new Error('Google Calendar returned no free/busy data — check the calendar id in .env');\nif (cal.errors?.length) throw new Error('Google Calendar free/busy: ' + JSON.stringify(cal.errors));\nconst busy = (cal.busy || []).map(b => [b.start, b.end]);\n\nconst catalog = $('Get live listings').all().filter(({ json: l }) => l.Rent != null).map(({ json: l }) => ({\n  unit: `${l.Unit?.Address?.AddressLine1 ?? l.Property?.Name} (${l.Property?.Name})`,\n  rent: l.Rent, deposit: l.Deposit, beds: l.Unit?.UnitBedrooms, baths: l.Unit?.UnitBathrooms,\n  available_from: l.AvailableDate, notes: l.Unit?.Description,\n  buildium_property_id: l.Property?.Id, buildium_unit_id: l.Unit?.Id,\n}));\nconst { valid, started, ...message } = $('Read the form').first().json;\nreturn [{ json: { ...message, busy, catalog } }];"
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "bb644ea8-df57-59e8-83c9-a2f0278ec5df",
+      "name": "Ask the AI",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        280
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.BRAIN_URL }}/inbound",
+        "options": {
+          "timeout": 60000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}"
+      }
+    },
+    {
+      "id": "841dc96f-1a19-52e3-9607-343532dd338d",
+      "name": "Book showing?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1540,
+        280
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "d9521b7b-1212-500f-a761-ade065bff55e",
+              "leftValue": "={{ $json.action }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "book"
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "76a21223-d2d1-513a-85fc-6731f4933a79",
+      "name": "Add to calendar",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1760,
+        140
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://www.googleapis.com/calendar/v3/calendars/{{ encodeURIComponent($env.CALENDAR_MAPLE_STREET) }}/events",
+        "options": {
+          "timeout": 30000
+        },
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleCalendarOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ summary: ($json.lead.name || 'New lead') + ' — showing', description: [$json.summary, 'Email: ' + ($json.lead.email || '-'), 'Phone: ' + ($json.lead.phone || '-')].join('\\n'), start: { dateTime: $json.slot_to_book }, end: { dateTime: $json.slot_end } }) }}"
+      },
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "id": "",
+          "name": "Google Calendar account"
+        }
+      }
+    },
+    {
+      "id": "034478ea-fad0-5f32-8ba5-2bd02a70afa2",
+      "name": "Mark as booked",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1980,
+        140
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.BRAIN_URL }}/booked",
+        "options": {
+          "timeout": 30000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ conversation_id: $('Ask the AI').first().json.conversation_id, slot: $('Ask the AI').first().json.slot_to_book, event_id: $json.id, run_id: $('Ask the AI').first().json.run_id }) }}"
+      }
+    },
+    {
+      "id": "624ec233-4c42-5ce0-9505-06a23733ddd1",
+      "name": "Reply on the website",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        2200,
+        280
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, action: $('Ask the AI').first().json.action, reply: $('Ask the AI').first().json.reply_text, run_id: $('Ask the AI').first().json.run_id }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "fa9ac023-0a83-5758-bf82-ec3ba73c9810",
+      "name": "New message?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2420,
+        280
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "725979b1-de87-5916-a762-68c567fb7e6d",
+              "leftValue": "={{ $('Ask the AI').first().json.action }}",
+              "operator": {
+                "type": "string",
+                "operation": "notEquals"
+              },
+              "rightValue": "ignore"
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "0a75c585-5cce-522d-b43a-55e661ef3407",
+      "name": "Plan the Buildium update",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2640,
+        200
+      ],
+      "parameters": {
+        "jsCode": "// What to write to Buildium for this message: a new contact request, or the booked showing on it.\nconst o = $('Ask the AI').first().json;\nconst taskId = o.links?.buildium_task_id;\nconst [first, ...rest] = (o.lead.name || 'Website lead').trim().split(/\\s+/);\nconst contact = { FirstName: first, LastName: rest.join(' ') || '-', Email: o.lead.email || undefined,\n                  PhoneNumbers: o.lead.phone ? { Mobile: o.lead.phone } : undefined };\nconst lines = [o.summary, o.lead.unit ? 'Unit: ' + o.lead.unit : null,\n               o.lead.move_in_date ? 'Move-in: ' + o.lead.move_in_date : null,\n               o.lead.pets ? 'Pets: ' + o.lead.pets : null,\n               o.slot_to_book ? 'Showing booked: ' + o.slot_to_book : null].filter(Boolean);\nconst task = { Title: 'Rental enquiry' + (o.lead.unit ? ': ' + o.lead.unit : ''),\n               AssignedToUserId: Number($env.BUILDIUM_ASSIGNEE_ID || 1), TaskStatus: 'New',\n               Priority: o.hot ? 'High' : 'Normal', ContactDetail: contact };\nconst todo = !taskId ? 'create' : (o.action === 'book' ? 'update' : 'nothing');\nreturn [{ json: { todo, taskId, conversation_id: o.conversation_id, run_id: o.run_id, started: Date.now(),\n  create: { ...task, Description: lines.join('\\n') },\n  update: { ...task, TaskStatus: 'InProgress', Message: lines.join('\\n') } } }];"
+      }
+    },
+    {
+      "id": "41901e0b-0fc5-5103-8705-9a5f0638472c",
+      "name": "New enquiry?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2860,
+        200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "a26bd234-b94b-5a50-a6a2-783a6153cd35",
+              "leftValue": "={{ $json.todo }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "create"
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "89999306-1102-5c0e-89af-1d54edf912f2",
+      "name": "Log enquiry in Buildium",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3080,
+        80
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.BUILDIUM_URL }}/v1/tasks/contactrequests",
+        "options": {
+          "timeout": 30000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-buildium-client-id",
+              "value": "={{ $env.BUILDIUM_CLIENT_ID }}"
+            },
+            {
+              "name": "x-buildium-client-secret",
+              "value": "={{ $env.BUILDIUM_CLIENT_SECRET }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.create) }}"
+      }
+    },
+    {
+      "id": "4e1116a3-7a7a-5f8f-a255-3123746d9eea",
+      "name": "Save Buildium record",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3300,
+        80
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.BRAIN_URL }}/conversations/{{ $('Plan the Buildium update').first().json.conversation_id }}/links",
+        "options": {
+          "timeout": 30000
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "run_id",
+              "value": "={{ $('Plan the Buildium update').first().json.run_id }}"
+            },
+            {
+              "name": "step",
+              "value": "Logs the enquiry in Buildium"
+            },
+            {
+              "name": "ms",
+              "value": "={{ Date.now() - $('Plan the Buildium update').first().json.started }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ buildium_task_id: String($json.Id) }) }}"
+      }
+    },
+    {
+      "id": "c95a1b75-6d6a-597b-bd20-9f85abee97a7",
+      "name": "Showing booked?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3080,
+        320
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "99d8c817-8f69-5666-91a1-0f73158beac3",
+              "leftValue": "={{ $json.todo }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "update"
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "03a67a5e-753a-5ff5-a1c2-5f175fccc8f3",
+      "name": "Add showing in Buildium",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3300,
+        300
+      ],
+      "parameters": {
+        "method": "PUT",
+        "url": "={{ $env.BUILDIUM_URL }}/v1/tasks/contactrequests/{{ $json.taskId }}",
+        "options": {
+          "timeout": 30000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-buildium-client-id",
+              "value": "={{ $env.BUILDIUM_CLIENT_ID }}"
+            },
+            {
+              "name": "x-buildium-client-secret",
+              "value": "={{ $env.BUILDIUM_CLIENT_SECRET }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.update) }}"
+      }
+    },
+    {
+      "id": "693d5126-1588-532b-84c5-51f09d3b2693",
+      "name": "Note it",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3520,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.BRAIN_URL }}/conversations/{{ $('Plan the Buildium update').first().json.conversation_id }}/links",
+        "options": {
+          "timeout": 30000
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "run_id",
+              "value": "={{ $('Plan the Buildium update').first().json.run_id }}"
+            },
+            {
+              "name": "step",
+              "value": "Adds the showing to Buildium"
+            },
+            {
+              "name": "ms",
+              "value": "={{ Date.now() - $('Plan the Buildium update').first().json.started }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ buildium_task_id: String($('Plan the Buildium update').first().json.taskId) }) }}"
+      }
+    },
+    {
+      "id": "10c4d4da-8d3a-5501-802f-5111951424cc",
+      "name": "Buildium done",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3740,
+        200
+      ],
+      "parameters": {
+        "jsCode": "return [{ json: $('Ask the AI').first().json }];"
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "981b07c9-bddf-50f5-81a2-3b45f4c656dd",
+      "name": "Urgent?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3960,
+        200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c408e466-4303-5e35-a795-320c4c99d25a",
+              "leftValue": "={{ $('Ask the AI').first().json.alert_owner }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "82905294-e1e0-5b58-b102-2f075db454c9",
+      "name": "Alert the owner",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        4180,
+        120
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $env.OWNER_ALERT_EMAIL }}",
+        "subject": "={{ ($('Ask the AI').first().json.hot ? 'Urgent lead' : 'Lead needs a reply') + ' — Maple Street Property Management' }}",
+        "emailType": "text",
+        "message": "={{ [$('Ask the AI').first().json.summary, '', 'Name: ' + ($('Ask the AI').first().json.lead.name || '-'), 'Email: ' + ($('Ask the AI').first().json.lead.email || '-'), 'Phone: ' + ($('Ask the AI').first().json.lead.phone || '-'), 'Last reply sent: ' + ($('Ask the AI').first().json.reply_text || '-'), 'Run log: http://localhost:8100/runs/' + $('Ask the AI').first().json.run_id].join('\\n') }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "",
+          "name": "Gmail account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Website form": {
+      "main": [
+        [
+          {
+            "node": "Read the form",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read the form": {
+      "main": [
+        [
+          {
+            "node": "Complete?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Complete?": {
+      "main": [
+        [
+          {
+            "node": "Check free times",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ask to fix the form",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check free times": {
+      "main": [
+        [
+          {
+            "node": "Get live listings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get live listings": {
+      "main": [
+        [
+          {
+            "node": "Prepare for the AI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare for the AI": {
+      "main": [
+        [
+          {
+            "node": "Ask the AI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask the AI": {
+      "main": [
+        [
+          {
+            "node": "Book showing?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Book showing?": {
+      "main": [
+        [
+          {
+            "node": "Add to calendar",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reply on the website",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Add to calendar": {
+      "main": [
+        [
+          {
+            "node": "Mark as booked",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark as booked": {
+      "main": [
+        [
+          {
+            "node": "Reply on the website",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reply on the website": {
+      "main": [
+        [
+          {
+            "node": "New message?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "New message?": {
+      "main": [
+        [
+          {
+            "node": "Plan the Buildium update",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plan the Buildium update": {
+      "main": [
+        [
+          {
+            "node": "New enquiry?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "New enquiry?": {
+      "main": [
+        [
+          {
+            "node": "Log enquiry in Buildium",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Showing booked?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log enquiry in Buildium": {
+      "main": [
+        [
+          {
+            "node": "Save Buildium record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Buildium record": {
+      "main": [
+        [
+          {
+            "node": "Buildium done",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Showing booked?": {
+      "main": [
+        [
+          {
+            "node": "Add showing in Buildium",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Buildium done",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Add showing in Buildium": {
+      "main": [
+        [
+          {
+            "node": "Note it",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Note it": {
+      "main": [
+        [
+          {
+            "node": "Buildium done",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buildium done": {
+      "main": [
+        [
+          {
+            "node": "Urgent?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Urgent?": {
+      "main": [
+        [
+          {
+            "node": "Alert the owner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": "LRmapleErrors001"
+  },
+  "active": false,
+  "isArchived": false,
+  "pinData": {}
+}

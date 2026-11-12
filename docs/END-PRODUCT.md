@@ -7,7 +7,7 @@ Written 12 Nov 2026, after the brain (Tasks 1–6). Tasks 7–9 build the rest.
 | Part | What it is | Where you see it |
 |---|---|---|
 | **Brain** | Python service that makes every decision (built) | `http://localhost:8100/health`, run log at `/runs/<id>` |
-| **n8n** | 6 workflows: form, email, WhatsApp, shared handler, Clio connector, Buildium connector, plus an error alert | `http://localhost:5679` → Executions (green / red per message) |
+| **n8n** | One workflow per business (all channels on one canvas) plus one error alert each | `http://localhost:5679` → open the workflow → Executions tab |
 | **Buildium mock** | Fake Buildium API built from Buildium's published spec; logs every call | `docker compose logs buildium-mock` |
 | **Tunnel** | Public HTTPS address so Meta can reach n8n | `scripts/stack.sh url` |
 | **Two website forms** | Harbor Point "Request a consult" page, Maple Street "Ask about this unit" page | `form/harbor-point.html`, `form/maple-street.html` in a browser |
@@ -78,7 +78,7 @@ cd ~/projects/ai-lead-responder && scripts/stack.sh up
 | Where | What you should see |
 |---|---|
 | The page | The reply, and the run log link (each step with its time) |
-| n8n → http://localhost:5679 → **Executions** (left menu) | Green runs for "website form", "handle lead (shared)" and the connector. Click one to see each node's input and output |
+| n8n → http://localhost:5679 → open "<business> — lead responder" → **Executions** tab | A green run per message. Click one to see each node's input and output |
 | Google Calendar → the Harbor Point / Maple Street calendar | The booked event, titled "<name> — consult" or "<name> — showing" |
 | `scripts/stack.sh logs buildium-mock` (Maple Street only; Ctrl+C to stop) | `get /v1/rentals/units/listings`, `post /v1/tasks/contactrequests`, and after booking `put /v1/tasks/contactrequests/5001` |
 

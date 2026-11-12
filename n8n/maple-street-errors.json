@@ -1,0 +1,64 @@
+{
+  "id": "LRmapleErrors001",
+  "name": "Maple Street Property Management — error alert",
+  "nodes": [
+    {
+      "id": "940a46f3-ba31-513a-98c0-1c80c2aaa94d",
+      "name": "On error",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "e0c61de7-733a-557d-98cc-65fd1c6c2a3a",
+      "name": "Email the owner",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        240,
+        300
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $env.OWNER_ALERT_EMAIL }}",
+        "subject": "=Lead responder stopped — Maple Street Property Management",
+        "emailType": "text",
+        "message": "={{ ['A lead may not have had a reply.', '', 'Failed at: ' + ($json.execution.lastNodeExecuted || '-'), 'Error: ' + ($json.execution.error?.message || '-'), 'Open: ' + ($json.execution.url || 'n8n → Executions')].join('\\n') }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "",
+          "name": "Gmail account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "On error": {
+      "main": [
+        [
+          {
+            "node": "Email the owner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "active": false,
+  "isArchived": false,
+  "pinData": {}
+}

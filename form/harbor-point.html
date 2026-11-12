@@ -36,7 +36,7 @@
   <div id="reply"></div>
 </main>
 <script>
-  const WEBHOOK = new URLSearchParams(location.search).get("webhook") || "http://localhost:5679/webhook/lead-form";
+  const WEBHOOK = new URLSearchParams(location.search).get("webhook") || "http://localhost:5679/webhook/harbor-point-lead";
   const f = document.getElementById("f"), out = document.getElementById("reply");
   f.addEventListener("submit", async (e) => {
     e.preventDefault();

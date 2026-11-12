@@ -1,6 +1,7 @@
 """The brain's HTTP API. n8n calls POST /inbound once per message and does what the answer says."""
 
 import os
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -26,10 +27,13 @@ class Booked(BaseModel):
     conversation_id: int
     slot: str  # ISO time of the booked slot
     event_id: str = ""
+    run_id: int | None = None  # when given, the run log gets "Adds it to Google Calendar"
+    ms: int = 0
 
 
 def create_app(store: Store, decider: Decider, businesses: dict[str, Business]) -> FastAPI:
     app = FastAPI(title="Lead responder brain")
+    answered_at: dict[int, float] = {}  # run id -> when /inbound answered; times n8n's calendar step
 
     @app.get("/health")
     def health() -> dict:
@@ -38,9 +42,12 @@ def create_app(store: Store, decider: Decider, businesses: dict[str, Business]) 
     @app.post("/inbound", response_model=Outbound)
     def inbound(message: Inbound) -> Outbound:
         try:
-            return handle_inbound(message, store, decider, businesses, datetime.now(timezone.utc))
+            out = handle_inbound(message, store, decider, businesses, datetime.now(timezone.utc))
         except UnknownBusiness:
             raise HTTPException(status_code=404, detail=f"unknown business_id {message.business_id!r}")
+        if out.action == "book":
+            answered_at[out.run_id] = time.monotonic()
+        return out
 
     @app.post("/booked")
     def booked(b: Booked) -> dict:
@@ -49,14 +56,22 @@ def create_app(store: Store, decider: Decider, businesses: dict[str, Business]) 
         except KeyError:
             raise HTTPException(status_code=404, detail="unknown conversation")
         store.update_conversation(b.conversation_id, stage="booked", booked_slot=b.slot)
+        if b.run_id is not None:
+            started = answered_at.pop(b.run_id, None)
+            ms = b.ms or (round((time.monotonic() - started) * 1000) if started else 0)
+            store.add_step(b.run_id, "Adds it to Google Calendar", f"event {b.event_id}", ms, True)
         return {"ok": True}
 
     @app.post("/conversations/{conversation_id}/links")
-    def links(conversation_id: int, links: dict[str, str]) -> dict:
+    def links(conversation_id: int, links: dict[str, str], run_id: int | None = None,
+              step: str | None = None, ms: int = 0) -> dict:
+        """Saves record ids from Clio or Buildium; with run_id and step, also logs that step."""
         try:
             store.set_links(conversation_id, links)
         except KeyError:
             raise HTTPException(status_code=404, detail="unknown conversation")
+        if run_id is not None and step:
+            store.add_step(run_id, step, ", ".join(f"{k} {v}" for k, v in links.items()), ms, True)
         return {"ok": True}
 
     @app.post("/runs/{run_id}/steps")

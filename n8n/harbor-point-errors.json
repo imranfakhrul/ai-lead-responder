@@ -1,9 +1,9 @@
 {
-  "id": "LRerrorAlert0001",
-  "name": "Lead responder — error alert",
+  "id": "LRharborErrors01",
+  "name": "Harbor Point Immigration Law — error alert",
   "nodes": [
     {
-      "id": "e2a4ff5b-1ca8-5c1f-87cb-4a40d4e83992",
+      "id": "940a46f3-ba31-513a-98c0-1c80c2aaa94d",
       "name": "On error",
       "type": "n8n-nodes-base.errorTrigger",
       "typeVersion": 1,
@@ -14,21 +14,21 @@
       "parameters": {}
     },
     {
-      "id": "d98add60-2f08-55e1-a5bb-77239279c89c",
+      "id": "e0c61de7-733a-557d-98cc-65fd1c6c2a3a",
       "name": "Email the owner",
       "type": "n8n-nodes-base.gmail",
       "typeVersion": 2.1,
       "position": [
-        220,
+        240,
         300
       ],
       "parameters": {
         "resource": "message",
         "operation": "send",
         "sendTo": "={{ $env.OWNER_ALERT_EMAIL }}",
-        "subject": "=Lead responder error: {{ $json.workflow.name }}",
+        "subject": "=Lead responder stopped — Harbor Point Immigration Law",
         "emailType": "text",
-        "message": "={{ ['A workflow failed, so a lead may not have had a reply.', '', 'Workflow: ' + $json.workflow.name, 'Failed at: ' + ($json.execution.lastNodeExecuted || '-'), 'Error: ' + ($json.execution.error?.message || '-'), 'Open: ' + ($json.execution.url || 'n8n Executions')].join('\\n') }}",
+        "message": "={{ ['A lead may not have had a reply.', '', 'Failed at: ' + ($json.execution.lastNodeExecuted || '-'), 'Error: ' + ($json.execution.error?.message || '-'), 'Open: ' + ($json.execution.url || 'n8n → Executions')].join('\\n') }}",
         "options": {
           "appendAttribution": false
         }
@@ -59,5 +59,6 @@
     "callerPolicy": "workflowsFromSameOwner"
   },
   "active": false,
+  "isArchived": false,
   "pinData": {}
 }

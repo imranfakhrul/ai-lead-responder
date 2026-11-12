@@ -1,7 +1,10 @@
-"""Builds the n8n workflows as JSON files in n8n/.
+"""Builds the n8n workflows as JSON files in n8n/ — one workflow per business.
 
-Why a script: the workflows live in git, every node is reviewed as code, and
-`scripts/n8n_sync.py` imports them into the running n8n. Edit here, not in the editor.
+Each business gets its own complete workflow on one canvas (his decision, 12 Nov:
+every case study needs its own screenshot, with nothing from the other business),
+plus its own error alert. The AI brain is shared behind the "Ask the AI" node.
+
+Edit here, not in the n8n editor: `python3 scripts/n8n_sync.py` overwrites the editor.
 Usage: python3 scripts/make_workflows.py
 """
 
@@ -11,47 +14,51 @@ from pathlib import Path
 
 OUT = Path(__file__).resolve().parent.parent / "n8n"
 
-# Fixed ids so workflows can call each other and re-imports replace, not duplicate.
-IDS = {
-    "shared": "LRsharedHandle01",
-    "form": "LRchannelForm001",
-    "buildium": "LRconnBuildium01",
-    "clio": "LRconnClio000001",
-    "error": "LRerrorAlert0001",
-}
-CRED = {  # filled in by n8n_sync.py from the credentials he created
+CRED = {  # n8n_sync.py swaps in the ids of the credentials he created
     "googleCalendarOAuth2Api": {"id": "", "name": "Google Calendar account"},
     "gmailOAuth2": {"id": "", "name": "Gmail account"},
 }
 
+# Workflows from the first build (one shared handler for both businesses). Archived on sync.
+RETIRED = {
+    "LRsharedHandle01": "Lead responder — handle lead (shared)",
+    "LRchannelForm001": "Lead responder — website form",
+    "LRconnBuildium01": "Lead responder — Buildium connector",
+    "LRconnClio000001": "Lead responder — Clio connector",
+    "LRerrorAlert0001": "Lead responder — error alert",
+}
 
+
+# ---------------------------------------------------------------- node helpers
 def node(name, type_, version, params, pos, creds=None, **extra):
-    n = {"id": str(uuid.uuid5(uuid.NAMESPACE_URL, name + type_)), "name": name,
-         "type": f"n8n-nodes-base.{type_}", "typeVersion": version, "position": pos, "parameters": params}
+    n = {"id": str(uuid.uuid5(uuid.NAMESPACE_URL, f"{name}|{type_}|{pos}")), "name": name,
+         "type": f"n8n-nodes-base.{type_}", "typeVersion": version, "position": list(pos), "parameters": params}
     if creds:
         n["credentials"] = {c: CRED[c] for c in creds}
     n.update(extra)
     return n
 
 
-def code(name, js, pos):
-    return node(name, "code", 2, {"jsCode": js.strip()}, pos)
+def code(name, js, pos, **extra):
+    return node(name, "code", 2, {"jsCode": js.strip()}, pos, **extra)
 
 
-def http(name, method, url, pos, body=None, cred=None, headers=None, timeout=30000):
+def http(name, method, url, pos, body=None, cred=None, headers=None, query=None, timeout=30000, **extra):
     p = {"method": method, "url": url, "options": {"timeout": timeout}}
     if cred:
         p.update(authentication="predefinedCredentialType", nodeCredentialType=cred)
     if headers:
         p.update(sendHeaders=True, headerParameters={"parameters": [{"name": k, "value": v} for k, v in headers.items()]})
+    if query:
+        p.update(sendQuery=True, queryParameters={"parameters": [{"name": k, "value": v} for k, v in query.items()]})
     if body:
         p.update(sendBody=True, specifyBody="json", jsonBody=body)
-    return node(name, "httpRequest", 4.2, p, pos, creds=[cred] if cred else None)
+    return node(name, "httpRequest", 4.2, p, pos, creds=[cred] if cred else None, **extra)
 
 
 def if_(name, left, op, right, pos):
     """op: 'equals' / 'notEquals' on strings, or 'true' on a boolean."""
-    cond = {"id": str(uuid.uuid5(uuid.NAMESPACE_URL, name)), "leftValue": left,
+    cond = {"id": str(uuid.uuid5(uuid.NAMESPACE_URL, name + str(pos))), "leftValue": left,
             "operator": {"type": "string", "operation": op}, "rightValue": right}
     if op == "true":
         cond["operator"] = {"type": "boolean", "operation": "true", "singleValue": True}
@@ -61,28 +68,15 @@ def if_(name, left, op, right, pos):
         "conditions": [cond], "combinator": "and"}, "looseTypeValidation": True, "options": {}}, pos)
 
 
-def call(name, target, pos):
-    return node(name, "executeWorkflow", 1.2, {
-        "workflowId": {"__rl": True, "value": IDS[target], "mode": "id"},
-        "workflowInputs": {"mappingMode": "defineBelow", "value": {}, "matchingColumns": [], "schema": [],
-                           "attemptToConvertTypes": False, "convertFieldsToString": True},
-        "options": {"waitForSubWorkflow": True}}, pos)
-
-
-def trigger(pos=(0, 0)):
-    return node("When called", "executeWorkflowTrigger", 1.1, {"inputSource": "passthrough"}, list(pos))
-
-
 def gmail(name, to, subject, message, pos):
     return node(name, "gmail", 2.1, {"resource": "message", "operation": "send", "sendTo": to, "subject": subject,
                                      "emailType": "text", "message": message,
                                      "options": {"appendAttribution": False}}, pos, creds=["gmailOAuth2"])
 
 
-def step(name, run_expr, step_name, detail_expr, ms_expr, pos):
-    body = ("={{ JSON.stringify({ name: " + step_name + ", detail: String(" + detail_expr + "), ms: "
-            + ms_expr + ", ok: true }) }}")
-    return http(name, "POST", "={{ $env.BRAIN_URL }}/runs/{{ " + run_expr + " }}/steps", pos, body=body)
+def respond(name, body, pos, code_=200):
+    opts = {} if code_ == 200 else {"responseCode": code_}
+    return node(name, "respondToWebhook", 1.1, {"respondWith": "json", "responseBody": body, "options": opts}, pos)
 
 
 def wire(*pairs):
@@ -97,115 +91,142 @@ def wire(*pairs):
     return c
 
 
-def workflow(key, name, nodes, connections, error_workflow=True):
-    """Only channel workflows name the error workflow: a sub-workflow's failure also fails its caller,
-    so naming it in both sent two alert emails for one failure (seen 12 Nov)."""
+def workflow(id_, name, nodes, connections, error_workflow=None):
     settings = {"executionOrder": "v1", "callerPolicy": "workflowsFromSameOwner"}
     if error_workflow:
-        settings["errorWorkflow"] = IDS["error"]
-    return {"id": IDS[key], "name": name, "nodes": nodes, "connections": connections,
-            "settings": settings, "active": False, "pinData": {}}
+        settings["errorWorkflow"] = error_workflow
+    return {"id": id_, "name": name, "nodes": nodes, "connections": connections,
+            "settings": settings, "active": False, "isArchived": False, "pinData": {}}
 
 
-# ---------------------------------------------------------------- shared handler
-WINDOW = r"""
-// One inbound message from any channel. Find the business's calendar and the 14-day window.
-const inbound = $input.first().json;
-const calendars = {
-  'harbor-point-law': $env.CALENDAR_HARBOR_POINT,
-  'maple-street-pm': $env.CALENDAR_MAPLE_STREET,
-};
-const calendarId = calendars[inbound.business_id];
-if (!calendarId) throw new Error(`No calendar set for ${inbound.business_id}: add it to .env and restart the stack`);
-const now = new Date();
-return [{ json: { inbound, calendarId, started: Date.now(),
-  timeMin: now.toISOString(), timeMax: new Date(now.getTime() + 14 * 864e5).toISOString() } }];
+# ---------------------------------------------------------------- pieces both businesses use
+def read_form_js(business_id: str) -> str:
+    return r"""
+// The website form's POST -> one message in the shape the AI service expects.
+const b = $input.first().json.body || {};
+const problems = [];
+if (!String(b.message || '').trim()) problems.push('message is empty');
+if (!b.email && !b.phone) problems.push('give an email or a phone number');
+if (problems.length) return [{ json: { valid: false, problems } }];
+return [{ json: { valid: true, started: Date.now(),
+  channel: 'form', message_id: String(b.message_id || $execution.id), sender: String(b.email || b.phone).toLowerCase(),
+  name: b.name || null, email: b.email || null, phone: b.phone || null, text: String(b.message).trim(),
+  received_at: new Date().toISOString(), business_id: '""" + business_id + r"""' } }];
 """
 
-BUILD_INBOUND = r"""
-// Busy times from Google Calendar + live listings from Buildium (property only) -> the brain's Inbound shape.
-const w = $('Window').first().json;
-const cal = $('Calendar free/busy').first().json.calendars?.[w.calendarId];
-if (!cal) throw new Error('Google Calendar returned no free/busy data for the business calendar');
+
+FREE_BUSY_BODY = ("={{ JSON.stringify({ timeMin: new Date().toISOString(),"
+                  " timeMax: new Date(Date.now() + 14 * 864e5).toISOString(),"
+                  " items: [{ id: $env.%s }] }) }}")
+
+BUSY_JS = r"""
+const cal = $('Check free times').first().json.calendars?.[$env.%s];
+if (!cal) throw new Error('Google Calendar returned no free/busy data — check the calendar id in .env');
 if (cal.errors?.length) throw new Error('Google Calendar free/busy: ' + JSON.stringify(cal.errors));
 const busy = (cal.busy || []).map(b => [b.start, b.end]);
-let catalog = [];
-if ($('Buildium listings').isExecuted) {
-  catalog = $('Buildium listings').all().filter(({ json: l }) => l.Rent != null).map(({ json: l }) => ({
-    unit: `${l.Unit?.Address?.AddressLine1 ?? l.Property?.Name} (${l.Property?.Name})`,
-    rent: l.Rent, deposit: l.Deposit, beds: l.Unit?.UnitBedrooms, baths: l.Unit?.UnitBathrooms,
-    available_from: l.AvailableDate, notes: l.Unit?.Description,
-    buildium_property_id: l.Property?.Id, buildium_unit_id: l.Unit?.Id,
-  }));
-}
-return [{ json: { ...w.inbound, busy, catalog } }];
 """
 
 EVENT_BODY = ("={{ JSON.stringify({"
-              " summary: ($json.lead.name || 'New lead') + ($json.business_id === 'harbor-point-law' ? ' — consult' : ' — showing'),"
-              " description: [$json.summary, 'Email: ' + ($json.lead.email || '-'), 'Phone: ' + ($json.lead.phone || '-'),"
-              " 'Conversation ' + $json.conversation_id].join('\\n'),"
+              " summary: ($json.lead.name || 'New lead') + ' — %s',"
+              " description: [$json.summary, 'Email: ' + ($json.lead.email || '-'), 'Phone: ' + ($json.lead.phone || '-')].join('\\n'),"
               " start: { dateTime: $json.slot_to_book }, end: { dateTime: $json.slot_end } }) }}")
 
-shared_nodes = [
-    trigger((0, 300)),
-    code("Window", WINDOW, [220, 300]),
-    http("Calendar free/busy", "POST", "https://www.googleapis.com/calendar/v3/freeBusy", [440, 300],
-         body="={{ JSON.stringify({ timeMin: $json.timeMin, timeMax: $json.timeMax, items: [{ id: $json.calendarId }] }) }}",
-         cred="googleCalendarOAuth2Api"),
-    if_("Is property business?", "={{ $('Window').first().json.inbound.business_id }}", "equals", "maple-street-pm", [660, 300]),
-    http("Buildium listings", "GET", "={{ $env.BUILDIUM_URL }}/v1/rentals/units/listings", [880, 200],
-         headers={"x-buildium-client-id": "={{ $env.BUILDIUM_CLIENT_ID }}",
-                  "x-buildium-client-secret": "={{ $env.BUILDIUM_CLIENT_SECRET }}"}),
-    code("Build inbound", BUILD_INBOUND, [1100, 300]),
-    http("Ask the brain", "POST", "={{ $env.BRAIN_URL }}/inbound", [1320, 300],
-         body="={{ JSON.stringify($json) }}", timeout=60000),
-    if_("Not ignored?", "={{ $json.action }}", "notEquals", "ignore", [1540, 300]),
-    if_("Book?", "={{ $json.action }}", "equals", "book", [1760, 200]),
-    http("Create calendar event", "POST",
-         "=https://www.googleapis.com/calendar/v3/calendars/{{ encodeURIComponent($('Window').first().json.calendarId) }}/events",
-         [1980, 100], body=EVENT_BODY, cred="googleCalendarOAuth2Api"),
-    http("Tell brain: booked", "POST", "={{ $env.BRAIN_URL }}/booked", [2200, 100],
-         body="={{ JSON.stringify({ conversation_id: $('Ask the brain').first().json.conversation_id,"
-              " slot: $('Ask the brain').first().json.slot_to_book, event_id: $('Create calendar event').first().json.id }) }}"),
-    step("Log: calendar", "$('Ask the brain').first().json.run_id", "'Adds it to Google Calendar'",
-         "$('Create calendar event').first().json.id", "0", [2420, 100]),
-    code("Result", "return [{ json: $('Ask the brain').first().json }];", [2640, 300]),
-    if_("Which software?", "={{ $json.business_id }}", "equals", "maple-street-pm", [2860, 300]),
-    call("Buildium connector", "buildium", [3080, 200]),
-    call("Clio connector", "clio", [3080, 400]),
-    if_("Alert owner?", "={{ $('Result').first().json.alert_owner }}", "true", None, [3300, 300]),
-    gmail("Email the owner", "={{ $env.OWNER_ALERT_EMAIL }}",
-          "={{ ($('Result').first().json.hot ? 'Hot lead' : 'Needs a reply') + ': ' + $('Result').first().json.business_id }}",
-          "={{ [$('Result').first().json.summary, '', 'Lead: ' + JSON.stringify($('Result').first().json.lead),"
-          " 'Last reply sent: ' + ($('Result').first().json.reply_text || '-'),"
-          " 'Run log: http://localhost:8100/runs/' + $('Result').first().json.run_id].join('\\n') }}",
-          [3520, 200]),
-    code("Return", "return [{ json: $('Ask the brain').first().json }];", [3740, 300]),
-]
-shared_conn = wire(
-    ("When called", "Window"), ("Window", "Calendar free/busy"), ("Calendar free/busy", "Is property business?"),
-    ("Is property business?", "Buildium listings", 0), ("Is property business?", "Build inbound", 1),
-    ("Buildium listings", "Build inbound"), ("Build inbound", "Ask the brain"), ("Ask the brain", "Not ignored?"),
-    ("Not ignored?", "Book?", 0), ("Not ignored?", "Return", 1),
-    ("Book?", "Create calendar event", 0), ("Book?", "Result", 1),
-    ("Create calendar event", "Tell brain: booked"), ("Tell brain: booked", "Log: calendar"), ("Log: calendar", "Result"),
-    ("Result", "Which software?"), ("Which software?", "Buildium connector", 0), ("Which software?", "Clio connector", 1),
-    ("Buildium connector", "Alert owner?"), ("Clio connector", "Alert owner?"),
-    ("Alert owner?", "Email the owner", 0), ("Alert owner?", "Return", 1), ("Email the owner", "Return"),
-)
-# Buildium listings returns one item per listing; Build inbound must run once.
-# With no listings it still outputs one empty item, so the flow carries on (empty catalog).
-for n in shared_nodes:
-    if n["name"] == "Buildium listings":
-        n["alwaysOutputData"] = True
-    if n["name"] in ("Build inbound", "Result", "Return", "Alert owner?", "Email the owner"):
-        n["executeOnce"] = True
+MARK_BOOKED_BODY = ("={{ JSON.stringify({ conversation_id: $('Ask the AI').first().json.conversation_id,"
+                    " slot: $('Ask the AI').first().json.slot_to_book, event_id: $json.id,"
+                    " run_id: $('Ask the AI').first().json.run_id }) }}")  # the brain times this step
 
-# ---------------------------------------------------------------- Buildium connector
-BUILDIUM_PLAN = r"""
-// Decide what to write to Buildium for this message.
-const o = $input.first().json;
+REPLY_BODY = ("={{ JSON.stringify({ ok: true, action: $('Ask the AI').first().json.action,"
+              " reply: $('Ask the AI').first().json.reply_text, run_id: $('Ask the AI').first().json.run_id }) }}")
+
+
+def owner_email(pos, business_name):
+    a = "$('Ask the AI').first().json"
+    return gmail("Alert the owner", "={{ $env.OWNER_ALERT_EMAIL }}",
+                 "={{ (" + a + ".hot ? 'Urgent lead' : 'Lead needs a reply') + ' — " + business_name + "' }}",
+                 "={{ [" + a + ".summary, '', 'Name: ' + (" + a + ".lead.name || '-'),"
+                 " 'Email: ' + (" + a + ".lead.email || '-'), 'Phone: ' + (" + a + ".lead.phone || '-'),"
+                 " 'Last reply sent: ' + (" + a + ".reply_text || '-'),"
+                 " 'Run log: http://localhost:8100/runs/' + " + a + ".run_id].join('\\n') }}", pos)
+
+
+def error_workflow(id_, business_name):
+    nodes = [
+        node("On error", "errorTrigger", 1, {}, (0, 300)),
+        gmail("Email the owner", "={{ $env.OWNER_ALERT_EMAIL }}", f"=Lead responder stopped — {business_name}",
+              "={{ ['A lead may not have had a reply.', '',"
+              " 'Failed at: ' + ($json.execution.lastNodeExecuted || '-'),"
+              " 'Error: ' + ($json.execution.error?.message || '-'),"
+              " 'Open: ' + ($json.execution.url || 'n8n → Executions')].join('\\n') }}", (240, 300)),
+    ]
+    return workflow(id_, f"{business_name} — error alert", nodes, wire(("On error", "Email the owner")))
+
+
+# ---------------------------------------------------------------- Harbor Point (law, Clio)
+HP_ID, HP_ERR = "LRharborPoint001", "LRharborErrors01"
+HP_NAME = "Harbor Point Immigration Law"
+
+HP_PREPARE = BUSY_JS % "CALENDAR_HARBOR_POINT" + r"""
+const { valid, started, ...message } = $('Read the form').first().json;
+return [{ json: { ...message, busy } }];
+"""
+
+HP_CLIO = r"""
+// Clio Grow (new lead) and Clio Manage (contact, intake note, consult on the calendar).
+// Connects once his Clio trial and developer app exist; until then the lead is not sent anywhere.
+return [{ json: { ...$('Ask the AI').first().json, clio: 'not connected yet' } }];
+"""
+
+hp_nodes = [
+    node("Website form", "webhook", 2, {"httpMethod": "POST", "path": "harbor-point-lead", "responseMode": "responseNode",
+                                        "options": {"allowedOrigins": "*"}}, (0, 300),
+         webhookId=str(uuid.uuid5(uuid.NAMESPACE_URL, "harbor-point-lead"))),
+    code("Read the form", read_form_js("harbor-point-law"), (220, 300)),
+    if_("Complete?", "={{ $json.valid }}", "true", None, (440, 300)),
+    respond("Ask to fix the form", "={{ JSON.stringify({ ok: false, problems: $json.problems }) }}", (660, 480), 400),
+    http("Check free times", "POST", "https://www.googleapis.com/calendar/v3/freeBusy", (660, 280),
+         body=FREE_BUSY_BODY % "CALENDAR_HARBOR_POINT", cred="googleCalendarOAuth2Api"),
+    code("Prepare for the AI", HP_PREPARE, (880, 280)),
+    http("Ask the AI", "POST", "={{ $env.BRAIN_URL }}/inbound", (1100, 280),
+         body="={{ JSON.stringify($json) }}", timeout=60000),
+    if_("Book consult?", "={{ $json.action }}", "equals", "book", (1320, 280)),
+    http("Add to calendar", "POST",
+         "=https://www.googleapis.com/calendar/v3/calendars/{{ encodeURIComponent($env.CALENDAR_HARBOR_POINT) }}/events",
+         (1540, 140), body=EVENT_BODY % "consult", cred="googleCalendarOAuth2Api"),
+    http("Mark as booked", "POST", "={{ $env.BRAIN_URL }}/booked", (1760, 140), body=MARK_BOOKED_BODY),
+    respond("Reply on the website", REPLY_BODY, (1980, 280)),
+    if_("New message?", "={{ $('Ask the AI').first().json.action }}", "notEquals", "ignore", (2200, 280)),
+    code("Log lead in Clio", HP_CLIO, (2420, 200)),
+    if_("Urgent?", "={{ $('Ask the AI').first().json.alert_owner }}", "true", None, (2640, 200)),
+    owner_email((2860, 120), HP_NAME),
+]
+hp_conn = wire(
+    ("Website form", "Read the form"), ("Read the form", "Complete?"),
+    ("Complete?", "Check free times", 0), ("Complete?", "Ask to fix the form", 1),
+    ("Check free times", "Prepare for the AI"), ("Prepare for the AI", "Ask the AI"), ("Ask the AI", "Book consult?"),
+    ("Book consult?", "Add to calendar", 0), ("Book consult?", "Reply on the website", 1),
+    ("Add to calendar", "Mark as booked"), ("Mark as booked", "Reply on the website"),
+    ("Reply on the website", "New message?"), ("New message?", "Log lead in Clio", 0),
+    ("Log lead in Clio", "Urgent?"), ("Urgent?", "Alert the owner", 0),
+)
+
+# ---------------------------------------------------------------- Maple Street (property, Buildium)
+MS_ID, MS_ERR = "LRmapleStreet001", "LRmapleErrors001"
+MS_NAME = "Maple Street Property Management"
+
+MS_PREPARE = BUSY_JS % "CALENDAR_MAPLE_STREET" + r"""
+const catalog = $('Get live listings').all().filter(({ json: l }) => l.Rent != null).map(({ json: l }) => ({
+  unit: `${l.Unit?.Address?.AddressLine1 ?? l.Property?.Name} (${l.Property?.Name})`,
+  rent: l.Rent, deposit: l.Deposit, beds: l.Unit?.UnitBedrooms, baths: l.Unit?.UnitBathrooms,
+  available_from: l.AvailableDate, notes: l.Unit?.Description,
+  buildium_property_id: l.Property?.Id, buildium_unit_id: l.Unit?.Id,
+}));
+const { valid, started, ...message } = $('Read the form').first().json;
+return [{ json: { ...message, busy, catalog } }];
+"""
+
+MS_BUILDIUM_PLAN = r"""
+// What to write to Buildium for this message: a new contact request, or the booked showing on it.
+const o = $('Ask the AI').first().json;
 const taskId = o.links?.buildium_task_id;
 const [first, ...rest] = (o.lead.name || 'Website lead').trim().split(/\s+/);
 const contact = { FirstName: first, LastName: rest.join(' ') || '-', Email: o.lead.email || undefined,
@@ -213,112 +234,87 @@ const contact = { FirstName: first, LastName: rest.join(' ') || '-', Email: o.le
 const lines = [o.summary, o.lead.unit ? 'Unit: ' + o.lead.unit : null,
                o.lead.move_in_date ? 'Move-in: ' + o.lead.move_in_date : null,
                o.lead.pets ? 'Pets: ' + o.lead.pets : null,
-               o.slot_to_book ? 'Showing booked: ' + o.slot_to_book : null,
-               'Channel conversation ' + o.conversation_id].filter(Boolean);
+               o.slot_to_book ? 'Showing booked: ' + o.slot_to_book : null].filter(Boolean);
 const task = { Title: 'Rental enquiry' + (o.lead.unit ? ': ' + o.lead.unit : ''),
                AssignedToUserId: Number($env.BUILDIUM_ASSIGNEE_ID || 1), TaskStatus: 'New',
                Priority: o.hot ? 'High' : 'Normal', ContactDetail: contact };
-let todo = 'nothing';
-if (!taskId && o.action !== 'ignore') todo = 'create';
-else if (taskId && o.action === 'book') todo = 'update';
-return [{ json: { o, todo, taskId, started: Date.now(),
+const todo = !taskId ? 'create' : (o.action === 'book' ? 'update' : 'nothing');
+return [{ json: { todo, taskId, conversation_id: o.conversation_id, run_id: o.run_id, started: Date.now(),
   create: { ...task, Description: lines.join('\n') },
   update: { ...task, TaskStatus: 'InProgress', Message: lines.join('\n') } } }];
 """
-H = {"x-buildium-client-id": "={{ $env.BUILDIUM_CLIENT_ID }}", "x-buildium-client-secret": "={{ $env.BUILDIUM_CLIENT_SECRET }}"}
-buildium_nodes = [
-    trigger((0, 300)),
-    code("Plan", BUILDIUM_PLAN, [220, 300]),
-    if_("Create?", "={{ $json.todo }}", "equals", "create", [440, 300]),
-    http("Create contact request", "POST", "={{ $env.BUILDIUM_URL }}/v1/tasks/contactrequests", [660, 200],
-         body="={{ JSON.stringify($json.create) }}", headers=H),
-    http("Save task id", "POST", "={{ $env.BRAIN_URL }}/conversations/{{ $('Plan').first().json.o.conversation_id }}/links",
-         [880, 200], body="={{ JSON.stringify({ buildium_task_id: String($json.Id) }) }}"),
-    step("Log: Buildium create", "$('Plan').first().json.o.run_id", "'Logs the enquiry in Buildium'",
-         "'contact request ' + $('Create contact request').first().json.Id",
-         "Date.now() - $('Plan').first().json.started", [1100, 200]),
-    if_("Update?", "={{ $json.todo }}", "equals", "update", [660, 420]),
-    http("Update contact request", "PUT",
-         "={{ $env.BUILDIUM_URL }}/v1/tasks/contactrequests/{{ $json.taskId }}", [880, 400],
-         body="={{ JSON.stringify($json.update) }}", headers=H),
-    step("Log: Buildium update", "$('Plan').first().json.o.run_id", "'Adds the showing to Buildium'",
-         "'contact request ' + $('Plan').first().json.taskId",
-         "Date.now() - $('Plan').first().json.started", [1100, 400]),
-]
-buildium_conn = wire(("When called", "Plan"), ("Plan", "Create?"), ("Create?", "Create contact request", 0),
-                     ("Create?", "Update?", 1), ("Create contact request", "Save task id"),
-                     ("Save task id", "Log: Buildium create"), ("Update?", "Update contact request", 0),
-                     ("Update contact request", "Log: Buildium update"))
+BUILDIUM_H = {"x-buildium-client-id": "={{ $env.BUILDIUM_CLIENT_ID }}",
+              "x-buildium-client-secret": "={{ $env.BUILDIUM_CLIENT_SECRET }}"}
 
-# ---------------------------------------------------------------- Clio connector (stub until Clio access)
-clio_nodes = [
-    trigger((0, 300)),
-    code("Not connected yet", "// Clio Grow + Manage calls go here once his Clio trial and developer app exist.\n"
-                              "return [{ json: { skipped: 'Clio not connected yet' } }];", [220, 300]),
-]
-clio_conn = wire(("When called", "Not connected yet"))
 
-# ---------------------------------------------------------------- form channel
-FORM_IN = r"""
-// The website form's POST -> the brain's Inbound shape.
-const b = $input.first().json.body || {};
-const known = ['harbor-point-law', 'maple-street-pm'];
-const problems = [];
-if (!known.includes(b.business_id)) problems.push('business_id must be one of ' + known.join(', '));
-if (!String(b.message || '').trim()) problems.push('message is empty');
-if (!b.email && !b.phone) problems.push('give an email or a phone number');
-if (problems.length) return [{ json: { valid: false, problems } }];
-return [{ json: { valid: true,
-  channel: 'form', message_id: String(b.message_id || $execution.id), sender: String(b.email || b.phone).toLowerCase(),
-  name: b.name || null, email: b.email || null, phone: b.phone || null, text: String(b.message).trim(),
-  received_at: new Date().toISOString(), business_id: b.business_id } }];
-"""
-form_nodes = [
-    node("Form webhook", "webhook", 2, {"httpMethod": "POST", "path": "lead-form", "responseMode": "responseNode",
-                                        "options": {"allowedOrigins": "*"}}, [0, 300],
-         webhookId=str(uuid.uuid5(uuid.NAMESPACE_URL, "lead-form"))),
-    code("To inbound", FORM_IN, [220, 300]),
-    if_("Valid?", "={{ $json.valid }}", "true", None, [440, 300]),
-    node("Reply 400", "respondToWebhook", 1.1, {"respondWith": "json", "responseBody": "={{ JSON.stringify({ ok: false, problems: $json.problems }) }}",
-                                                "options": {"responseCode": 400}}, [660, 450]),
-    code("Drop flag", "const { valid, ...inbound } = $input.first().json;\nreturn [{ json: inbound }];", [660, 200]),
-    call("Handle lead", "shared", [880, 200]),
-    node("Reply to the page", "respondToWebhook", 1.1, {"respondWith": "json", "responseBody":
-         "={{ JSON.stringify({ ok: true, action: $json.action, reply: $json.reply_text, run_id: $json.run_id, conversation_id: $json.conversation_id }) }}",
-         "options": {}}, [1100, 200]),
-    if_("Email the lead?", "={{ !!($json.reply_text && $('To inbound').first().json.email && $env.FORM_EMAIL_REPLIES === 'on') }}",
-        "true", None, [1320, 200]),
-    gmail("Send reply email", "={{ $('To inbound').first().json.email }}",
-          "={{ $json.business_id === 'harbor-point-law' ? 'Harbor Point Immigration Law — your enquiry' : 'Maple Street Property Management — your enquiry' }}",
-          "={{ $json.reply_text }}", [1540, 100]),
-]
-form_conn = wire(("Form webhook", "To inbound"), ("To inbound", "Valid?"), ("Valid?", "Drop flag", 0),
-                 ("Valid?", "Reply 400", 1), ("Drop flag", "Handle lead"), ("Handle lead", "Reply to the page"),
-                 ("Reply to the page", "Email the lead?"), ("Email the lead?", "Send reply email", 0))
+def save_link(name, task_expr, step, pos):
+    plan = "$('Plan the Buildium update').first().json"
+    return http(name, "POST", "={{ $env.BRAIN_URL }}/conversations/{{ " + plan + ".conversation_id }}/links", pos,
+                body="={{ JSON.stringify({ buildium_task_id: String(" + task_expr + ") }) }}",
+                query={"run_id": "={{ " + plan + ".run_id }}", "step": step,
+                       "ms": "={{ Date.now() - " + plan + ".started }}"})
 
-# ---------------------------------------------------------------- error alert
-error_nodes = [
-    node("On error", "errorTrigger", 1, {}, [0, 300]),
-    gmail("Email the owner", "={{ $env.OWNER_ALERT_EMAIL }}", "=Lead responder error: {{ $json.workflow.name }}",
-          "={{ ['A workflow failed, so a lead may not have had a reply.', '',"
-          " 'Workflow: ' + $json.workflow.name, 'Failed at: ' + ($json.execution.lastNodeExecuted || '-'),"
-          " 'Error: ' + ($json.execution.error?.message || '-'),"
-          " 'Open: ' + ($json.execution.url || 'n8n Executions')].join('\\n') }}", [220, 300]),
+
+ms_nodes = [
+    node("Website form", "webhook", 2, {"httpMethod": "POST", "path": "maple-street-lead", "responseMode": "responseNode",
+                                        "options": {"allowedOrigins": "*"}}, (0, 300),
+         webhookId=str(uuid.uuid5(uuid.NAMESPACE_URL, "maple-street-lead"))),
+    code("Read the form", read_form_js("maple-street-pm"), (220, 300)),
+    if_("Complete?", "={{ $json.valid }}", "true", None, (440, 300)),
+    respond("Ask to fix the form", "={{ JSON.stringify({ ok: false, problems: $json.problems }) }}", (660, 480), 400),
+    http("Check free times", "POST", "https://www.googleapis.com/calendar/v3/freeBusy", (660, 280),
+         body=FREE_BUSY_BODY % "CALENDAR_MAPLE_STREET", cred="googleCalendarOAuth2Api"),
+    http("Get live listings", "GET", "={{ $env.BUILDIUM_URL }}/v1/rentals/units/listings", (880, 280),
+         headers=BUILDIUM_H, alwaysOutputData=True),
+    code("Prepare for the AI", MS_PREPARE, (1100, 280), executeOnce=True),
+    http("Ask the AI", "POST", "={{ $env.BRAIN_URL }}/inbound", (1320, 280),
+         body="={{ JSON.stringify($json) }}", timeout=60000),
+    if_("Book showing?", "={{ $json.action }}", "equals", "book", (1540, 280)),
+    http("Add to calendar", "POST",
+         "=https://www.googleapis.com/calendar/v3/calendars/{{ encodeURIComponent($env.CALENDAR_MAPLE_STREET) }}/events",
+         (1760, 140), body=EVENT_BODY % "showing", cred="googleCalendarOAuth2Api"),
+    http("Mark as booked", "POST", "={{ $env.BRAIN_URL }}/booked", (1980, 140), body=MARK_BOOKED_BODY),
+    respond("Reply on the website", REPLY_BODY, (2200, 280)),
+    if_("New message?", "={{ $('Ask the AI').first().json.action }}", "notEquals", "ignore", (2420, 280)),
+    code("Plan the Buildium update", MS_BUILDIUM_PLAN, (2640, 200)),
+    if_("New enquiry?", "={{ $json.todo }}", "equals", "create", (2860, 200)),
+    http("Log enquiry in Buildium", "POST", "={{ $env.BUILDIUM_URL }}/v1/tasks/contactrequests", (3080, 80),
+         body="={{ JSON.stringify($json.create) }}", headers=BUILDIUM_H),
+    save_link("Save Buildium record", "$json.Id", "Logs the enquiry in Buildium", (3300, 80)),
+    if_("Showing booked?", "={{ $json.todo }}", "equals", "update", (3080, 320)),
+    http("Add showing in Buildium", "PUT", "={{ $env.BUILDIUM_URL }}/v1/tasks/contactrequests/{{ $json.taskId }}",
+         (3300, 300), body="={{ JSON.stringify($json.update) }}", headers=BUILDIUM_H),
+    save_link("Note it", "$('Plan the Buildium update').first().json.taskId", "Adds the showing to Buildium", (3520, 300)),
+    code("Buildium done", "return [{ json: $('Ask the AI').first().json }];", (3740, 200), executeOnce=True),
+    if_("Urgent?", "={{ $('Ask the AI').first().json.alert_owner }}", "true", None, (3960, 200)),
+    owner_email((4180, 120), MS_NAME),
 ]
-error_conn = wire(("On error", "Email the owner"))
+ms_conn = wire(
+    ("Website form", "Read the form"), ("Read the form", "Complete?"),
+    ("Complete?", "Check free times", 0), ("Complete?", "Ask to fix the form", 1),
+    ("Check free times", "Get live listings"), ("Get live listings", "Prepare for the AI"),
+    ("Prepare for the AI", "Ask the AI"), ("Ask the AI", "Book showing?"),
+    ("Book showing?", "Add to calendar", 0), ("Book showing?", "Reply on the website", 1),
+    ("Add to calendar", "Mark as booked"), ("Mark as booked", "Reply on the website"),
+    ("Reply on the website", "New message?"), ("New message?", "Plan the Buildium update", 0),
+    ("Plan the Buildium update", "New enquiry?"),
+    ("New enquiry?", "Log enquiry in Buildium", 0), ("New enquiry?", "Showing booked?", 1),
+    ("Log enquiry in Buildium", "Save Buildium record"), ("Save Buildium record", "Buildium done"),
+    ("Showing booked?", "Add showing in Buildium", 0), ("Showing booked?", "Buildium done", 1),
+    ("Add showing in Buildium", "Note it"), ("Note it", "Buildium done"),
+    ("Buildium done", "Urgent?"), ("Urgent?", "Alert the owner", 0),
+)
 
 
 def main() -> None:
     OUT.mkdir(exist_ok=True)
+    for old in OUT.glob("*.json"):
+        old.unlink()
     flows = {
-        "error-alert": workflow("error", "Lead responder — error alert", error_nodes, error_conn, error_workflow=False),
-        "connector-clio": workflow("clio", "Lead responder — Clio connector", clio_nodes, clio_conn,
-                                   error_workflow=False),
-        "connector-buildium": workflow("buildium", "Lead responder — Buildium connector", buildium_nodes, buildium_conn,
-                                   error_workflow=False),
-        "shared-handle-lead": workflow("shared", "Lead responder — handle lead (shared)", shared_nodes, shared_conn,
-                                   error_workflow=False),
-        "channel-form": workflow("form", "Lead responder — website form", form_nodes, form_conn),
+        "harbor-point-errors": error_workflow(HP_ERR, HP_NAME),
+        "harbor-point-lead-responder": workflow(HP_ID, f"{HP_NAME} — lead responder", hp_nodes, hp_conn, HP_ERR),
+        "maple-street-errors": error_workflow(MS_ERR, MS_NAME),
+        "maple-street-lead-responder": workflow(MS_ID, f"{MS_NAME} — lead responder", ms_nodes, ms_conn, MS_ERR),
     }
     for fname, wf in flows.items():
         (OUT / f"{fname}.json").write_text(json.dumps(wf, indent=2, ensure_ascii=False) + "\n")

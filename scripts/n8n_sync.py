@@ -1,4 +1,4 @@
-"""Imports n8n/*.json into the running n8n and publishes them.
+"""Imports n8n/*.json into the running n8n, publishes them, and archives retired workflows.
 
 It looks up the credentials he made in n8n (by type: Google Calendar OAuth2, Gmail OAuth2)
 and puts their ids into the nodes. Only ids, names and types are read — never secrets.
@@ -12,7 +12,14 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-ORDER = ["error-alert", "connector-clio", "connector-buildium", "shared-handle-lead", "channel-form"]
+sys.path.insert(0, str(ROOT / "scripts"))
+from make_workflows import RETIRED  # noqa: E402
+
+
+def order() -> list[str]:
+    """Error workflows first, so the main workflows can name them."""
+    names = sorted(p.stem for p in (ROOT / "n8n").glob("*.json"))
+    return [n for n in names if n.endswith("errors")] + [n for n in names if not n.endswith("errors")]
 
 
 def sh(*args: str, check: bool = True) -> str:
@@ -36,7 +43,12 @@ def main() -> None:
     creds = credentials()
     missing = set()
     with tempfile.TemporaryDirectory() as tmp:
-        for name in ORDER:
+        for wf_id, wf_name in RETIRED.items():  # replaced by one workflow per business (12 Nov)
+            sh("exec", "-T", "n8n", "n8n", "unpublish:workflow", f"--id={wf_id}", check=False)
+            (Path(tmp) / f"retired-{wf_id}.json").write_text(json.dumps(
+                {"id": wf_id, "name": wf_name, "nodes": [], "connections": {}, "settings": {},
+                 "active": False, "isArchived": True, "pinData": {}}))
+        for name in order():
             wf = json.loads((ROOT / "n8n" / f"{name}.json").read_text())
             for n in wf["nodes"]:
                 for ctype in list(n.get("credentials", {})):
@@ -51,7 +63,7 @@ def main() -> None:
         sh("cp", tmp + "/.", "n8n:/tmp/lr-workflows")
     sh("exec", "-T", "-u", "root", "n8n", "chown", "-R", "node", "/tmp/lr-workflows")
     print(sh("exec", "-T", "n8n", "n8n", "import:workflow", "--separate", "--input=/tmp/lr-workflows").strip()[-300:])
-    for name in ORDER:
+    for name in order():
         wf_id = json.loads((ROOT / "n8n" / f"{name}.json").read_text())["id"]
         out = sh("exec", "-T", "n8n", "n8n", "publish:workflow", f"--id={wf_id}", check=False)
         print(f"publish {name}: {'ok' if 'Publishing workflow' in out else out.strip()[-200:]}")
