@@ -1,0 +1,129 @@
+"""SQLite store: which messages were seen, each conversation's state, and the timed run log."""
+
+import json
+import sqlite3
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Literal
+
+Stage = Literal["new", "qualifying", "slots_offered", "booked", "spam"]
+NEW_CONVERSATION_AFTER = timedelta(days=7)
+_UPDATABLE = {"stage", "lead", "offered_slots", "booked_slot", "hot"}
+_JSON_FIELDS = {"lead", "offered_slots"}
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS seen (
+    channel TEXT NOT NULL, message_id TEXT NOT NULL, PRIMARY KEY (channel, message_id));
+CREATE TABLE IF NOT EXISTS conversations (
+    id INTEGER PRIMARY KEY, business_id TEXT NOT NULL, channel TEXT NOT NULL, sender TEXT NOT NULL,
+    stage TEXT NOT NULL DEFAULT 'new', lead TEXT NOT NULL DEFAULT '{}',
+    offered_slots TEXT NOT NULL DEFAULT '[]', booked_slot TEXT, hot INTEGER NOT NULL DEFAULT 0,
+    last_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS messages (
+    id INTEGER PRIMARY KEY, conversation_id INTEGER NOT NULL, role TEXT NOT NULL,
+    text TEXT NOT NULL, at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS runs (
+    id INTEGER PRIMARY KEY, conversation_id INTEGER);
+CREATE TABLE IF NOT EXISTS steps (
+    id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL, name TEXT NOT NULL, detail TEXT NOT NULL,
+    ms INTEGER NOT NULL, ok INTEGER NOT NULL);
+"""
+
+
+@dataclass
+class Conversation:
+    id: int
+    business_id: str
+    channel: str
+    sender: str
+    stage: Stage = "new"
+    lead: dict = field(default_factory=dict)
+    offered_slots: list[str] = field(default_factory=list)
+    booked_slot: str | None = None
+    hot: bool = False
+    messages: list[tuple[str, str, str]] = field(default_factory=list)  # (role, text, at ISO)
+
+
+class Store:
+    def __init__(self, db_path: Path):
+        self.db = sqlite3.connect(db_path, check_same_thread=False)
+        self.db.row_factory = sqlite3.Row
+        self.db.executescript(_SCHEMA)
+
+    def seen_message(self, channel: str, message_id: str) -> bool:
+        """Records the message id. True if it had been recorded before (a duplicate delivery)."""
+        cur = self.db.execute(
+            "INSERT OR IGNORE INTO seen (channel, message_id) VALUES (?, ?)", (channel, message_id))
+        self.db.commit()
+        return cur.rowcount == 0
+
+    def get_or_create_conversation(self, business_id: str, channel: str, sender: str,
+                                   now: datetime) -> Conversation:
+        row = self.db.execute(
+            "SELECT id, last_at FROM conversations WHERE business_id=? AND channel=? AND sender=? "
+            "ORDER BY id DESC LIMIT 1", (business_id, channel, sender)).fetchone()
+        if row and now - datetime.fromisoformat(row["last_at"]) <= NEW_CONVERSATION_AFTER:
+            return self.get_conversation(row["id"])
+        cur = self.db.execute(
+            "INSERT INTO conversations (business_id, channel, sender, last_at) VALUES (?, ?, ?, ?)",
+            (business_id, channel, sender, now.isoformat()))
+        self.db.commit()
+        return self.get_conversation(cur.lastrowid)
+
+    def get_conversation(self, conversation_id: int) -> Conversation:
+        r = self.db.execute("SELECT * FROM conversations WHERE id=?", (conversation_id,)).fetchone()
+        if r is None:
+            raise KeyError(conversation_id)
+        msgs = self.db.execute(
+            "SELECT role, text, at FROM messages WHERE conversation_id=? ORDER BY id",
+            (conversation_id,)).fetchall()
+        return Conversation(
+            id=r["id"], business_id=r["business_id"], channel=r["channel"], sender=r["sender"],
+            stage=r["stage"], lead=json.loads(r["lead"]), offered_slots=json.loads(r["offered_slots"]),
+            booked_slot=r["booked_slot"], hot=bool(r["hot"]),
+            messages=[(m["role"], m["text"], m["at"]) for m in msgs])
+
+    def add_message(self, conversation_id: int, role: Literal["lead", "agent"], text: str,
+                    at: datetime) -> None:
+        self.db.execute("INSERT INTO messages (conversation_id, role, text, at) VALUES (?, ?, ?, ?)",
+                        (conversation_id, role, text, at.isoformat()))
+        self.db.execute("UPDATE conversations SET last_at=? WHERE id=?", (at.isoformat(), conversation_id))
+        self.db.commit()
+
+    def update_conversation(self, conversation_id: int, **fields) -> None:
+        unknown = set(fields) - _UPDATABLE
+        if unknown:
+            raise ValueError(f"cannot update {sorted(unknown)}")
+        for name, value in fields.items():
+            if name in _JSON_FIELDS:
+                value = json.dumps(value)
+            elif name == "hot":
+                value = int(value)
+            self.db.execute(f"UPDATE conversations SET {name}=? WHERE id=?", (value, conversation_id))
+        self.db.commit()
+
+    # --- run log storage (used by brain.runlog) ---
+    def new_run(self, conversation_id: int | None) -> int:
+        cur = self.db.execute("INSERT INTO runs (conversation_id) VALUES (?)", (conversation_id,))
+        self.db.commit()
+        return cur.lastrowid
+
+    def set_run_conversation(self, run_id: int, conversation_id: int) -> None:
+        self.db.execute("UPDATE runs SET conversation_id=? WHERE id=?", (conversation_id, run_id))
+        self.db.commit()
+
+    def add_step(self, run_id: int, name: str, detail: str, ms: int, ok: bool) -> None:
+        self.db.execute("INSERT INTO steps (run_id, name, detail, ms, ok) VALUES (?, ?, ?, ?, ?)",
+                        (run_id, name, detail, ms, int(ok)))
+        self.db.commit()
+
+    def get_run(self, run_id: int) -> list[dict]:
+        rows = self.db.execute(
+            "SELECT name, detail, ms, ok FROM steps WHERE run_id=? ORDER BY id", (run_id,)).fetchall()
+        return [{"name": r["name"], "detail": r["detail"], "ms": r["ms"], "ok": bool(r["ok"])} for r in rows]
+
+    def runs_for(self, conversation_id: int) -> list[int]:
+        rows = self.db.execute("SELECT id FROM runs WHERE conversation_id=? ORDER BY id",
+                               (conversation_id,)).fetchall()
+        return [r["id"] for r in rows]
