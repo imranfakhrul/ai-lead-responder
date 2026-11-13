@@ -7,7 +7,7 @@ from pydantic import BaseModel
 
 from brain.business import Business
 from brain.decide import Decider
-from brain.guard import guard_prices
+from brain.guard import mentions_times, guard_prices
 from brain.runlog import RunLog
 from brain.slots import format_slot, free_slots, overlaps
 from brain.store import Store
@@ -15,6 +15,9 @@ from brain.store import Store
 HOLDING_ERROR = "Thanks for your message — we'll get back to you within the hour."
 NO_SLOTS = "The team will contact you shortly with times that work."
 SLOT_TAKEN = "That time was just taken — here are the next three."
+# Used instead of the AI's text when that text names its own times: only the
+# calendar may offer times (seen live on 13 Nov 2026).
+OFFER_LEAD_IN = "Thanks, that's everything the team needs before a call."
 
 
 class Inbound(BaseModel):
@@ -135,6 +138,9 @@ def handle_inbound(inbound: Inbound, store: Store, decider: Decider,
         if not slots:
             return finish("reply", f"{reply}\n{NO_SLOTS}", hot=hot, alert=True, summary=d.summary)
         store.update_conversation(conv.id, offered_slots=[s.isoformat() for s in slots], stage="slots_offered")
+        if mentions_times(reply):
+            with log.step(run, "Checks times", "AI wrote its own times; replaced"):
+                reply = OFFER_LEAD_IN
         return finish("offer_slots", f"{reply}\nHere are three times for a {booking_word}:\n"
                                      f"{_slot_list(slots, business)}", hot=hot, summary=d.summary)
 

@@ -13,6 +13,7 @@ services:
       BRAIN_DB: /data/brain.db
       # "scripted" = test the n8n plumbing without Gemini (replies say "[test reply]"). Empty = Gemini.
       BRAIN_DECIDER: ${BRAIN_DECIDER:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-}
     volumes:
       - brain_data:/data
     ports:

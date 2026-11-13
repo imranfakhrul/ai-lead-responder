@@ -26,3 +26,11 @@ def guard_prices(reply: str, allowed: set[int]) -> tuple[str, bool]:
     if all(amount in allowed for amount in money_amounts(reply)):
         return reply, False
     return HOLDING_PRICE, True
+
+
+_CLOCK = re.compile(r"\b\d{1,2}(?::\d{2})?\s?(?:a\.?m\.?|p\.?m\.?)(?![a-z])|\b\d{1,2}:\d{2}\b", re.IGNORECASE)
+
+
+def mentions_times(text: str) -> bool:
+    """True when the text names a clock time, e.g. '10:00 AM', '2pm' or '14:30'."""
+    return bool(_CLOCK.search(text))

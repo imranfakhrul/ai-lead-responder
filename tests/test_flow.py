@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from brain.api import create_app
 from brain.business import load_all
 from brain.decide import Decision, DecisionError
-from brain.flow import HOLDING_ERROR, Inbound, UnknownBusiness, handle_inbound
+from brain.flow import HOLDING_ERROR, OFFER_LEAD_IN, Inbound, UnknownBusiness, handle_inbound
 from brain.guard import HOLDING_PRICE
 from brain.store import Store
 
@@ -222,3 +222,18 @@ def test_api_booked_times_the_calendar_step_itself(tmp_path):
                                  "event_id": "e1", "run_id": out["run_id"]})
     step = client.get(f"/runs/{out['run_id']}").json()[-1]
     assert step["name"] == "Adds it to Google Calendar" and 0 <= step["ms"] < 5000
+
+
+def test_offer_drops_times_the_ai_made_up(store):
+    # Seen live on 13 Nov: the model wrote its own times before the real ones.
+    made_up = "A consult costs $150. Options: 1. Tuesday at 10:00 AM, 2. Wednesday at 2:00 PM."
+    out = handle_inbound(msg(), store, FakeDecider(decision(missing=[], reply=made_up)), BUSINESSES, NOW)
+    assert out.action == "offer_slots"
+    assert "10:00 AM" not in out.reply_text and "2:00 PM" not in out.reply_text
+    assert out.reply_text.startswith(OFFER_LEAD_IN)
+    assert out.reply_text.count("(New York time)") == 3
+
+
+def test_offer_keeps_ai_text_without_times(store):
+    out = handle_inbound(msg(), store, FakeDecider(decision(missing=[], reply="Thank you, that helps.")), BUSINESSES, NOW)
+    assert out.reply_text.startswith("Thank you, that helps.")
