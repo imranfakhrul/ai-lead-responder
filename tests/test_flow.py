@@ -297,3 +297,26 @@ def test_api_booked_returns_confirmation_and_stores_link(tmp_path):
     assert "Join by video: https://meet.google.com/abc-defg-hij" in r["reply_text"]
     conv = store.get_conversation(cid)
     assert conv.meeting_link == "https://meet.google.com/abc-defg-hij" and conv.booked_at
+
+
+# --- a booked lead who writes again (plan 2026-11-15, Task 4) ---
+
+def _booked_then(store, d, text):
+    out = _offer_then_pick(store)
+    store.update_conversation(out.conversation_id, stage="booked", booked_slot=out.slot_to_book.isoformat())
+    return handle_inbound(msg(text=text, mid="m3"), store, FakeDecider(d), BUSINESSES, NOW + timedelta(minutes=5))
+
+
+def test_booked_lead_writing_again_is_reminded_and_owner_alerted(store):
+    d = decision(intent="question", missing=[], reply="The team will help with that.")
+    out = _booked_then(store, d, "Can I move it to Tuesday?")
+    assert out.action == "reply"
+    assert "You're booked for Wed 11 Nov, 12:30 PM (New York time)." in out.reply_text
+    assert out.alert_owner is True
+
+
+def test_booked_lead_picking_a_number_again_is_not_booked_twice(store):
+    d = decision(intent="slot_choice", missing=[], chosen_slot=1, reply="Great.")
+    out = _booked_then(store, d, "2")
+    assert out.action == "reply" and out.alert_owner is True
+    assert "You're booked for Wed 11 Nov, 12:30 PM (New York time)." in out.reply_text
