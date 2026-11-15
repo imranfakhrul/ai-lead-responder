@@ -3,6 +3,7 @@
 #   scripts/stack.sh up      start everything; prints the public tunnel address
 #   scripts/stack.sh down    stop everything (data is kept)
 #   scripts/stack.sh url     print the current tunnel address
+#   scripts/stack.sh callback   point Meta's WhatsApp callback at the current tunnel
 #   scripts/stack.sh logs X  follow one service's logs (brain, n8n, buildium-mock, tunnel)
 #   scripts/stack.sh testmode on|off   on = brain answers with a script, no Gemini (replies start "[test reply")
 set -euo pipefail
@@ -23,18 +24,23 @@ tunnel_url() {
   docker compose logs tunnel 2>/dev/null | grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' | tail -1 || true
 }
 
-# The tunnel address changes on every start. n8n's WhatsApp trigger refuses to register while
-# Meta still holds the old address ("already has a webhook subscription"), so drop it first;
-# n8n registers the new one when it starts. Needs META_APP_ID and META_APP_SECRET in .env.
-clear_whatsapp_subscription() {
-  local id secret
+# The tunnel address changes on every start. n8n registers the WhatsApp callback with Meta only
+# when the workflow is first published, not on later starts (it trusts its stored webhooks), so
+# point Meta at the new address here, the same way n8n's trigger does: verify token = the
+# trigger node's id, which n8n checks when Meta calls back. Needs META_APP_ID/SECRET in .env.
+register_whatsapp_callback() {
+  local base="$1" id secret node_id hook_id
   id="$(grep '^META_APP_ID=' .env | cut -d= -f2-)"; secret="$(grep '^META_APP_SECRET=' .env | cut -d= -f2-)"
-  [ -n "$id" ] && [ -n "$secret" ] || { echo "WhatsApp: META_APP_ID/META_APP_SECRET not in .env, skipping Meta callback reset."; return 0; }
-  if curl -sf -X DELETE "https://graph.facebook.com/v23.0/$id/subscriptions" \
-       --data-urlencode "object=whatsapp_business_account" --data-urlencode "access_token=$id|$secret" >/dev/null; then
-    echo "WhatsApp: old Meta callback removed; n8n registers the new address on start."
+  [ -n "$id" ] && [ -n "$secret" ] || { echo "WhatsApp: META_APP_ID/META_APP_SECRET not in .env, skipping the Meta callback."; return 0; }
+  read -r node_id hook_id < <(python3 -I -c 'import json,sys; n=[n for n in json.load(open(sys.argv[1]))["nodes"] if n["type"].endswith("whatsAppTrigger")][0]; print(n["id"], n["webhookId"])' n8n/harbor-point-lead-responder.json)
+  if curl -sf -X POST "https://graph.facebook.com/v23.0/$id/subscriptions" \
+       --data-urlencode "object=whatsapp_business_account" \
+       --data-urlencode "callback_url=$base/webhook/$hook_id/webhook" \
+       --data-urlencode "verify_token=$node_id" --data-urlencode 'fields=["messages"]' \
+       --data-urlencode "include_values=true" --data-urlencode "access_token=$id|$secret" >/dev/null; then
+    echo "WhatsApp: Meta now sends messages to the new address."
   else
-    echo "WhatsApp: could not reset the Meta callback (check META_APP_ID/META_APP_SECRET)."
+    echo "WhatsApp: Meta did not accept the new callback. Check n8n is up and the Harbor Point workflow is published."
   fi
 }
 
@@ -45,15 +51,15 @@ case "${1:-}" in
     url=""
     for _ in $(seq 1 30); do url="$(tunnel_url)"; [ -n "$url" ] && break; sleep 1; done
     [ -n "$url" ] || { echo "Tunnel gave no address after 30 s. See: scripts/stack.sh logs tunnel"; exit 1; }
-    clear_whatsapp_subscription
     WEBHOOK_URL="$url/" docker compose up -d --build --wait brain buildium-mock n8n
+    register_whatsapp_callback "$url"
     echo
     echo "Brain:          http://localhost:8100/health"
     echo "n8n:            http://localhost:5679"
     echo "Buildium mock:  http://localhost:4010"
     echo "Public address: $url"
-    echo "WhatsApp:       Meta callback is set by n8n itself (Harbor Point workflow)"
     ;;
+  callback) register_whatsapp_callback "$(tunnel_url)" ;;   # point Meta at the current tunnel again
   down) docker compose down ;;
   url)  tunnel_url ;;
   logs) docker compose logs -f "${2:?which service?}" ;;

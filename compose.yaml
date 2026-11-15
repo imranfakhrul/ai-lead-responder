@@ -56,6 +56,8 @@ services:
       CALENDAR_MAPLE_STREET: ${CALENDAR_MAPLE_STREET:-}
       OWNER_ALERT_EMAIL: ${OWNER_ALERT_EMAIL:-}
       FORM_EMAIL_REPLIES: ${FORM_EMAIL_REPLIES:-off}
+      # Reminders have no inbound message to read the sender number from
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
     volumes:
       - n8n_data:/home/node/.n8n
     healthcheck:

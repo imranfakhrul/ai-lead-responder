@@ -91,11 +91,11 @@ def switch(name, outputs, pos):
     return node(name, "switch", 3.2, {"rules": {"values": rules}, "looseTypeValidation": True, "options": {}}, pos)
 
 
-def whatsapp_send(name, to, text, pos):
-    """Free-form text: allowed because the lead wrote first (Meta's 24-hour window)."""
+def whatsapp_send(name, to, text, pos, phone_number_id="={{ $('Read WhatsApp').first().json.phone_number_id }}"):
+    """Free-form text: allowed only inside Meta's 24-hour window after the lead's last message."""
     return node(name, "whatsApp", 1.1, {
         "resource": "message", "operation": "send",
-        "phoneNumberId": "={{ $('Read WhatsApp').first().json.phone_number_id }}",
+        "phoneNumberId": phone_number_id,
         "recipientPhoneNumber": to, "messageType": "text", "textBody": text, "additionalFields": {}},
         pos, creds=["whatsAppApi"])
 
@@ -375,6 +375,41 @@ ms_conn = wire(
 )
 
 
+# ---------------------------------------------------------------- reminders (plan 2026-11-15, Task 5)
+# The brain decides what is due and writes the text; these workflows only deliver it.
+# WhatsApp reminders are plain text, so the brain lists them only inside the 24-hour window.
+HP_REMIND, MS_REMIND = "LRharborRemind01", "LRmapleRemind001"
+DUE = "Find due reminders"
+MARK_SENT_BODY = ("={{ JSON.stringify({ conversation_id: $('" + DUE + "').item.json.conversation_id,"
+                  " kind: $('" + DUE + "').item.json.kind, slot: $('" + DUE + "').item.json.slot }) }}")
+
+
+def reminder_workflow(id_, business_id, business_name, booking_word, err_id, whatsapp):
+    nodes = [
+        node("Every 15 minutes", "scheduleTrigger", 1.2,
+             {"rule": {"interval": [{"field": "minutes", "minutesInterval": 15}]}}, (0, 300)),
+        http(DUE, "GET", "={{ $env.BRAIN_URL }}/reminders/due", (220, 300), query={"business_id": business_id}),
+        gmail("Email the reminder", "={{ $json.to }}",
+              "={{ 'Reminder: your " + booking_word + " ' + $json.when_text }}", "={{ $json.text }}",
+              (660, 400) if whatsapp else (440, 300)),
+        http("Mark as sent", "POST", "={{ $env.BRAIN_URL }}/reminders/sent", (880, 300) if whatsapp else (660, 300),
+             body=MARK_SENT_BODY),
+    ]
+    if whatsapp:
+        nodes += [
+            switch("Which channel?", [("WhatsApp", "={{ $json.channel === 'whatsapp' }}"),
+                                      ("Email", "={{ $json.channel !== 'whatsapp' }}")], (440, 300)),
+            whatsapp_send("Send WhatsApp reminder", "={{ $json.to }}", "={{ $json.text }}", (660, 200),
+                          phone_number_id="={{ $env.WHATSAPP_PHONE_NUMBER_ID }}"),
+        ]
+        conn = wire((DUE, "Which channel?"), ("Which channel?", "Send WhatsApp reminder", 0),
+                    ("Which channel?", "Email the reminder", 1), ("Send WhatsApp reminder", "Mark as sent"),
+                    ("Email the reminder", "Mark as sent"), ("Every 15 minutes", DUE))
+    else:
+        conn = wire(("Every 15 minutes", DUE), (DUE, "Email the reminder"), ("Email the reminder", "Mark as sent"))
+    return workflow(id_, f"{business_name} — {booking_word} reminders", nodes, conn, err_id)
+
+
 def main() -> None:
     OUT.mkdir(exist_ok=True)
     for old in OUT.glob("*.json"):
@@ -384,6 +419,8 @@ def main() -> None:
         "harbor-point-lead-responder": workflow(HP_ID, f"{HP_NAME} — lead responder", hp_nodes, hp_conn, HP_ERR),
         "maple-street-errors": error_workflow(MS_ERR, MS_NAME),
         "maple-street-lead-responder": workflow(MS_ID, f"{MS_NAME} — lead responder", ms_nodes, ms_conn, MS_ERR),
+        "harbor-point-reminders": reminder_workflow(HP_REMIND, "harbor-point-law", HP_NAME, "consult", HP_ERR, True),
+        "maple-street-reminders": reminder_workflow(MS_REMIND, "maple-street-pm", MS_NAME, "showing", MS_ERR, False),
     }
     for fname, wf in flows.items():
         (OUT / f"{fname}.json").write_text(json.dumps(wf, indent=2, ensure_ascii=False) + "\n")
