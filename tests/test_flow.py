@@ -122,10 +122,33 @@ def test_chosen_slot_now_busy_offers_new_slots(store):
     assert "12:30 PM" not in out.reply_text
 
 
-def test_spam_is_ignored_and_marked(store):
-    out = handle_inbound(msg(text="CHEAP SEO!!!"), store, FakeDecider(decision(intent="spam")), BUSINESSES, NOW)
-    assert out.action == "ignore"
+HP_REDIRECT = ("Thanks for your message. This is Harbor Point Immigration Law, and we can only help with "
+               "US immigration questions. What immigration help do you need?")
+
+
+@pytest.mark.parametrize("intent", ["spam", "off_topic"])
+def test_unrelated_message_gets_one_polite_redirect(store, intent):
+    # His decision, 15 Nov: not ignored, not answered by the AI; a fixed line pointing back to the service.
+    d = decision(intent=intent, reply="The weather in Boston is sunny today!")
+    out = handle_inbound(msg(text="CHEAP SEO!!!"), store, FakeDecider(d), BUSINESSES, NOW)
+    assert out.action == "reply" and out.reply_text == HP_REDIRECT
+    assert not out.alert_owner
     assert store.get_conversation(out.conversation_id).stage == "spam"
+
+
+def test_second_unrelated_message_in_a_row_is_ignored(store):
+    d = decision(intent="spam")
+    handle_inbound(msg(text="CHEAP SEO!!!"), store, FakeDecider(d), BUSINESSES, NOW)
+    out = handle_inbound(msg(text="BUY NOW", mid="m2"), store, FakeDecider(d), BUSINESSES, NOW)
+    assert out.action == "ignore" and out.reply_text is None
+
+
+def test_real_question_after_a_redirect_is_handled_normally(store):
+    handle_inbound(msg(text="hello?"), store, FakeDecider(decision(intent="off_topic")), BUSINESSES, NOW)
+    d = decision(intent="enquiry", reply="Happy to help with your H-1B transfer. Which country are you from?")
+    out = handle_inbound(msg(mid="m2"), store, FakeDecider(d), BUSINESSES, NOW)
+    assert out.reply_text == "Happy to help with your H-1B transfer. Which country are you from?"
+    assert store.get_conversation(out.conversation_id).stage == "qualifying"
 
 
 def test_unlisted_price_is_replaced(store):
@@ -363,3 +386,10 @@ def test_owner_email_for_a_showing_has_no_video_line(tmp_path):
                                      "meet_link": "https://meet.google.com/x"}).json()
     assert r["owner_email"]["subject"].startswith("New showing booked: ")
     assert "Join by video" not in r["owner_email"]["body"]
+
+
+def test_unrelated_message_from_a_booked_lead_keeps_the_booking(store):
+    out = _booked_then(store, decision(intent="off_topic", reply="Nice weather."), "lol wrong chat")
+    conv = store.get_conversation(out.conversation_id)
+    assert conv.stage == "booked"
+    assert "You're booked for Wed 11 Nov, 12:30 PM (New York time)." in out.reply_text

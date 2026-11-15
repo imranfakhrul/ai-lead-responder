@@ -12,7 +12,8 @@ hours:
   fri: ["09:00", "17:00"]
 slot_minutes: 30
 min_notice_hours: 2
-video_meeting: true  # the consult is by video or phone; the confirmation carries the Meet link
+video_meeting: true
+off_topic_reply: Thanks for your message. This is Harbor Point Immigration Law, and we can only help with US immigration questions. What immigration help do you need?  # the consult is by video or phone; the confirmation carries the Meet link
 
 services:
   - name: Paid consult, 30 minutes, by video or phone

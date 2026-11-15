@@ -121,9 +121,14 @@ def handle_inbound(inbound: Inbound, store: Store, decider: Decider,
     lead.update({f.field: f.value for f in d.lead_updates})
     hot = d.hot or conv.hot
     store.update_conversation(conv.id, lead=lead, hot=hot)
-    if d.intent == "spam":
+    # Spam or an unrelated message: one fixed, polite line pointing back to the service (his decision,
+    # 15 Nov). Never the AI's own answer to it. A second one in a row gets nothing, so a bot cannot loop.
+    if d.intent in ("spam", "off_topic") and conv.stage != "booked":  # a booking is never undone by a stray message
+        last_agent = next((t for role, t, _ in reversed(conv.messages) if role == "agent"), None)
+        if conv.stage == "spam" and last_agent == business.off_topic_reply:
+            return finish("ignore", summary="unrelated again")
         store.update_conversation(conv.id, stage="spam")
-        return finish("ignore", summary="spam")
+        return finish("reply", business.off_topic_reply, summary="unrelated message; pointed back to the service")
 
     with log.step(run, "Checks price", "price list and live listings"):
         reply, _changed = guard_prices(d.reply, business.allowed_amounts(inbound.catalog))
@@ -169,6 +174,6 @@ def handle_inbound(inbound: Inbound, store: Store, decider: Decider,
         return finish("offer_slots", f"{reply}\nHere are three times for a {booking_word}:\n"
                                      f"{_slot_list(slots, business)}", hot=hot, summary=d.summary)
 
-    if conv.stage == "new":
+    if conv.stage in ("new", "spam"):  # a real question after a redirect is a lead again
         store.update_conversation(conv.id, stage="qualifying")
     return finish("reply", reply, hot=hot, summary=d.summary)

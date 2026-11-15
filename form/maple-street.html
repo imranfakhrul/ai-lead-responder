@@ -48,7 +48,7 @@
       const r = await fetch(WEBHOOK, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
       const body = await r.json();
       if (body.ok) {
-        out.textContent = body.reply || "Thanks — we'll be in touch.";
+        out.textContent = body.reply || "Thanks, we got your message.";
         if (body.run_id) {  // link to the brain's timed run log
           const a = document.createElement("a");
           a.href = "http://localhost:8100/runs/" + body.run_id; a.target = "_blank";
