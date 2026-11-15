@@ -7,7 +7,7 @@ from pydantic import BaseModel
 
 from brain.business import Business
 from brain.decide import Decider
-from brain.guard import mentions_times, guard_prices
+from brain.guard import guard_prices, mentions_times, promises_follow_up
 from brain.runlog import RunLog
 from brain.slots import format_slot, free_slots, overlaps
 from brain.store import Store
@@ -141,6 +141,9 @@ def handle_inbound(inbound: Inbound, store: Store, decider: Decider,
         store.update_conversation(conv.id, offered_slots=[s.isoformat() for s in slots], stage="slots_offered")
         if mentions_times(reply):
             with log.step(run, "Checks times", "AI wrote its own times; replaced"):
+                reply = OFFER_LEAD_IN
+        elif promises_follow_up(reply):  # the times below are the booking; nobody follows up
+            with log.step(run, "Checks promises", "AI promised a follow-up; replaced"):
                 reply = OFFER_LEAD_IN
         return finish("offer_slots", f"{reply}\nHere are three times for a {booking_word}:\n"
                                      f"{_slot_list(slots, business)}", hot=hot, summary=d.summary)

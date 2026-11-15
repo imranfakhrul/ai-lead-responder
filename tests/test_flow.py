@@ -242,6 +242,17 @@ def test_offer_drops_times_the_ai_made_up(store):
     assert out.reply_text.count("(New York time)") == 3
 
 
+def test_offer_drops_a_promise_that_someone_will_follow_up(store):
+    # Seen live on 15 Nov (gemini-3.1-flash-lite): "someone will be in touch shortly to assist
+    # with your booking", right above the times that are the booking.
+    promise = ("Thank you for providing those details. I have shared your information with our team, "
+               "and someone will be in touch shortly to assist with your booking.")
+    out = handle_inbound(msg(), store, FakeDecider(decision(missing=[], reply=promise)), BUSINESSES, NOW)
+    assert out.action == "offer_slots"
+    assert "in touch" not in out.reply_text
+    assert out.reply_text.startswith(OFFER_LEAD_IN)
+
+
 def test_offer_keeps_ai_text_without_times(store):
     out = handle_inbound(msg(), store, FakeDecider(decision(missing=[], reply="Thank you, that helps.")), BUSINESSES, NOW)
     assert out.reply_text.startswith("Thank you, that helps.")

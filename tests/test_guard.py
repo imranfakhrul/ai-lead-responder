@@ -28,3 +28,12 @@ def test_no_amount_passes():
 
 def test_plain_numbers_are_not_money():
     assert money_amounts("Your deadline is in 21 days, unit 2B, 3 bedrooms") == set()
+
+
+def test_promises_follow_up():
+    from brain.guard import promises_follow_up
+    assert promises_follow_up("Someone will be in touch shortly to assist with your booking.")
+    assert promises_follow_up("Our team will reach out tomorrow.")
+    assert promises_follow_up("We'll get back to you soon.")
+    assert not promises_follow_up("The attorney will advise you on your case during the consult.")
+    assert not promises_follow_up("Thank you for providing those details.")

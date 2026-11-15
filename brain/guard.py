@@ -34,3 +34,12 @@ _CLOCK = re.compile(r"\b\d{1,2}(?::\d{2})?\s?(?:a\.?m\.?|p\.?m\.?)(?![a-z])|\b\d
 def mentions_times(text: str) -> bool:
     """True when the text names a clock time, e.g. '10:00 AM', '2pm' or '14:30'."""
     return bool(_CLOCK.search(text))
+
+
+_FOLLOW_UP = re.compile(r"\b(?:in touch|reach out|get back to you|contact you|follow(?:s|ing)? up|call you back)\b",
+                        re.IGNORECASE)
+
+
+def promises_follow_up(text: str) -> bool:
+    """True when the text says someone will contact the person later, e.g. 'someone will be in touch'."""
+    return bool(_FOLLOW_UP.search(text))

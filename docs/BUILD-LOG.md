@@ -305,3 +305,7 @@ After that, Meta's app subscription shows the new tunnel address with `messages`
 **Fixed from that run:** the booking line said "You'll get a confirmation shortly", but nothing else is sent (no calendar invite, no email on WhatsApp). Now: "This message is your confirmation." Test first; 63 pass. The 13 Nov case-study image `02-conversation` still shows the old line, as it was said in that run.
 
 **Gap seen, not built:** the business file says the $150 consult is "paid when you book", but no payment step exists.
+
+**Second live run, 4:59 PM:** the fixed booking line came through ("This message is your confirmation."). But the model (3.1-flash-lite) wrote "someone will be in touch shortly to assist with your booking" right above the offered times, against prompt rule 3. Same answer as the made-up times on 13 Nov: a code check, not a stronger prompt. `promises_follow_up` (guard.py) catches "in touch", "reach out", "get back to you", "contact you", "follow up", "call you back"; when times are being offered, such a reply is replaced by the fixed lead-in and the run log says so. 65 tests pass.
+
+**Gap seen:** a lead who is already booked and writes again gets no reminder of the booking.
