@@ -339,8 +339,8 @@
         "operation": "send",
         "sendTo": "={{ $env.OWNER_ALERT_EMAIL }}",
         "subject": "={{ $('Mark as booked').first().json.owner_email.subject }}",
-        "emailType": "text",
-        "message": "={{ $('Mark as booked').first().json.owner_email.body }}",
+        "emailType": "html",
+        "message": "={{ $('Mark as booked').first().json.owner_email.html }}",
         "options": {
           "appendAttribution": false
         }
@@ -552,9 +552,9 @@
         "resource": "message",
         "operation": "send",
         "sendTo": "={{ $env.OWNER_ALERT_EMAIL }}",
-        "subject": "={{ ($('Ask the AI').first().json.hot ? 'Urgent: lead needs a reply' : 'Lead needs a reply') + ' — Harbor Point Immigration Law' }}",
-        "emailType": "text",
-        "message": "={{ [$('Ask the AI').first().json.summary, '', 'Name: ' + ($('Ask the AI').first().json.lead.name || '-'), 'Email: ' + ($('Ask the AI').first().json.lead.email || '-'), 'Phone: ' + ($('Ask the AI').first().json.lead.phone || '-'), 'Last reply sent: ' + (($('Mark as booked').isExecuted ? $('Mark as booked').first().json.reply_text : $('Ask the AI').first().json.reply_text) || '-'), 'Run log: http://localhost:8100/runs/' + $('Ask the AI').first().json.run_id].join('\\n') }}",
+        "subject": "={{ $('Ask the AI').first().json.owner_alert_email.subject }}",
+        "emailType": "html",
+        "message": "={{ $('Ask the AI').first().json.owner_alert_email.html }}",
         "options": {
           "appendAttribution": false
         }

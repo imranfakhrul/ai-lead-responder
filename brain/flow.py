@@ -7,11 +7,13 @@ from pydantic import BaseModel
 
 from brain.business import Business
 from brain.decide import Decider
+from brain.emails import alert_html
 from brain.guard import guard_prices, mentions_times, promises_follow_up
 from brain.runlog import RunLog
 from brain.slots import format_slot, free_slots, overlaps
 from brain.store import Store
 
+RUN_LOG_URL = "http://localhost:8100/runs/"  # the demo brain; n8n and the owner reach it here
 HOLDING_ERROR = "Thanks for your message — we'll get back to you within the hour."
 NO_SLOTS = "The team will contact you shortly with times that work."
 SLOT_TAKEN = "That time was just taken — here are the next three."
@@ -28,6 +30,17 @@ def confirmation_text(business: Business, slot: datetime, link: str | None = Non
         lines.append(f"Join by video: {link}")
     lines.append("This message is your confirmation.")
     return "\n".join(lines)
+
+
+def owner_alert_email(business: Business, lead: dict, summary: str, last_reply: str | None, run_id: int,
+                      hot: bool) -> dict:
+    """Sent at once when code promised the lead a person. Built here so it is tested, not an n8n expression."""
+    run_url = f"{RUN_LOG_URL}{run_id}"
+    lines = [summary, "", f"Name: {lead.get('name') or '-'}", f"Email: {lead.get('email') or '-'}",
+             f"Phone: {lead.get('phone') or '-'}", f"Last reply sent: {last_reply or '-'}", f"Run log: {run_url}"]
+    subject = ("Urgent: lead needs a reply" if hot else "Lead needs a reply") + f" — {business.name}"
+    return {"subject": subject, "body": "\n".join(lines),
+            "html": alert_html(business, summary, lead, last_reply or "", run_url, hot)}
 
 
 class Inbound(BaseModel):
@@ -58,6 +71,7 @@ class Outbound(BaseModel):
     business_id: str = ""
     is_new: bool = False  # first message of this conversation: connectors create the lead record
     links: dict = {}  # record ids already created in the business's software
+    owner_alert_email: dict | None = None  # subject, body, html: set when alert_owner is true
 
 
 class UnknownBusiness(KeyError):
@@ -106,11 +120,13 @@ def handle_inbound(inbound: Inbound, store: Store, decider: Decider,
         if alert:  # n8n emails the owner now; that is this lead's one email, so no follow-up later
             store.mark_owner_emailed(conv.id, now)
         latest = store.get_conversation(conv.id)
+        # What the lead is sent is this run's reply: an alert never comes with a booking (that path has its own email).
+        alert_email = owner_alert_email(business, latest.lead, summary, reply_text, run, hot) if alert else None
         return Outbound(action=action, reply_text=reply_text, slot_to_book=slot,
                         slot_end=slot + timedelta(minutes=business.slot_minutes) if slot else None,
                         hot=hot, alert_owner=alert, lead=latest.lead, summary=summary,
                         conversation_id=conv.id, run_id=run, business_id=business.id,
-                        is_new=is_new, links=latest.links)
+                        is_new=is_new, links=latest.links, owner_alert_email=alert_email)
 
     try:
         with log.step(run, "Reads intent", "Gemini"):

@@ -5,6 +5,8 @@ from pathlib import Path
 from typing import Literal
 from zoneinfo import ZoneInfo
 
+import re
+
 import yaml
 from pydantic import BaseModel, field_validator
 
@@ -38,6 +40,15 @@ class Business(BaseModel):
     hot_rule: str
     off_topic_reply: str  # sent, word for word, to spam or an unrelated message (once in a row)
     video_meeting: bool = False  # True: n8n adds a Meet link and the confirmation carries it
+
+    brand_color: str = "#1F3A5F"  # accent colour of this business's emails, #RRGGBB
+
+    @field_validator("brand_color")
+    @classmethod
+    def _hex_colour(cls, v: str) -> str:
+        if not re.fullmatch(r"#[0-9A-Fa-f]{6}", v):
+            raise ValueError(f"brand_color {v!r} is not #RRGGBB")
+        return v
 
     @field_validator("timezone")
     @classmethod

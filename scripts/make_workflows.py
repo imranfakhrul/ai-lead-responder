@@ -73,12 +73,12 @@ def if_(name, left, op, right, pos):
         "conditions": [cond], "combinator": "and"}, "looseTypeValidation": True, "options": {}}, pos)
 
 
-def gmail(name, to, subject, message, pos, reply_to=None, **extra):
+def gmail(name, to, subject, message, pos, reply_to=None, html=False, **extra):
     options = {"appendAttribution": False}
     if reply_to:
         options["replyTo"] = reply_to
     return node(name, "gmail", 2.1, {"resource": "message", "operation": "send", "sendTo": to, "subject": subject,
-                                     "emailType": "text", "message": message, "options": options},
+                                     "emailType": "html" if html else "text", "message": message, "options": options},
                 pos, creds=["gmailOAuth2"], **extra)
 
 
@@ -199,7 +199,7 @@ BOOKED = "$('Mark as booked').first().json.owner_email"
 
 def booking_email(pos):
     return gmail("Tell the owner it's booked", "={{ $env.OWNER_ALERT_EMAIL }}", "={{ " + BOOKED + ".subject }}",
-                 "={{ " + BOOKED + ".body }}", pos)
+                 "={{ " + BOOKED + ".html }}", pos, html=True)
 
 
 # What the lead is sent: after a booking, the confirmation /booked wrote; otherwise the AI step's reply.
@@ -211,13 +211,10 @@ REPLY_BODY = ("={{ JSON.stringify({ ok: true, action: $('Ask the AI').first().js
 
 
 def owner_email(pos, business_name):
-    a = "$('Ask the AI').first().json"
-    return gmail("Alert the owner", "={{ $env.OWNER_ALERT_EMAIL }}",
-                 "={{ (" + a + ".hot ? 'Urgent: lead needs a reply' : 'Lead needs a reply') + ' — " + business_name + "' }}",
-                 "={{ [" + a + ".summary, '', 'Name: ' + (" + a + ".lead.name || '-'),"
-                 " 'Email: ' + (" + a + ".lead.email || '-'), 'Phone: ' + (" + a + ".lead.phone || '-'),"
-                 " 'Last reply sent: ' + (" + SENT_TEXT + " || '-'),"
-                 " 'Run log: http://localhost:8100/runs/' + " + a + ".run_id].join('\\n') }}", pos)
+    """The brain builds subject and HTML (brain/flow.py:owner_alert_email); n8n only sends them."""
+    a = "$('Ask the AI').first().json.owner_alert_email"
+    return gmail("Alert the owner", "={{ $env.OWNER_ALERT_EMAIL }}", "={{ " + a + ".subject }}",
+                 "={{ " + a + ".html }}", pos, html=True)
 
 
 def error_workflow(id_, business_name):
@@ -434,8 +431,8 @@ def reminder_workflow(id_, business_id, business_name, booking_word, err_id, cal
         http("Update the booking", "POST", "={{ $env.BRAIN_URL }}/conversations/{{ $json.conversation_id }}/booking",
              (1100, 500), body="={{ JSON.stringify($json.state === 'cancelled' ? { cancelled: true } : { slot: $json.new_slot }) }}"),
         gmail("Email the reminder", "={{ $json.to }}",
-              "={{ 'Reminder: your " + booking_word + " ' + $json.when_text }}", "={{ $json.text }}",
-              (1320, 400) if whatsapp else (1100, 300), reply_to="={{ $env.OWNER_ALERT_EMAIL }}", **on_fail),
+              "={{ 'Reminder: your " + booking_word + " ' + $json.when_text }}", "={{ $json.html }}",
+              (1320, 400) if whatsapp else (1100, 300), reply_to="={{ $env.OWNER_ALERT_EMAIL }}", html=True, **on_fail),
         http("Mark as sent", "POST", "={{ $env.BRAIN_URL }}/reminders/sent", (1540, 300), body=MARK_SENT_BODY),
         gmail("Tell the owner", "={{ $env.OWNER_ALERT_EMAIL }}", f"=Reminder not sent — {business_name}",
               "={{ ['A booking reminder could not be sent.', '', 'To: ' + " + R + ".to,"
@@ -474,7 +471,7 @@ def followup_workflow(id_, business_id, business_name, err_id):
         node("Every 15 minutes", "scheduleTrigger", 1.2,
              {"rule": {"interval": [{"field": "minutes", "minutesInterval": 15}]}}, (0, 300)),
         http(QUIET_LEADS, "GET", "={{ $env.BRAIN_URL }}/followups/due", (220, 300), query={"business_id": business_id}),
-        gmail("Email the owner", "={{ $env.OWNER_ALERT_EMAIL }}", "={{ $json.subject }}", "={{ $json.body }}", (440, 300)),
+        gmail("Email the owner", "={{ $env.OWNER_ALERT_EMAIL }}", "={{ $json.subject }}", "={{ $json.html }}", (440, 300), html=True),
         http("Mark as emailed", "POST", "={{ $env.BRAIN_URL }}/followups/sent", (660, 300),
              body="={{ JSON.stringify({ conversation_id: $('" + QUIET_LEADS + "').item.json.conversation_id }) }}"),
     ]

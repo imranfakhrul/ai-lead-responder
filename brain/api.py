@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from brain.business import Business, load_all
 from brain.decide import Decider
 from brain.flow import Inbound, Outbound, UnknownBusiness, confirmation_text, handle_inbound
+from brain.emails import booking_html
 from brain.followups import Followup, due_followups
 from brain.reminders import Reminder, due_reminders
 from brain.slots import format_slot
@@ -69,7 +70,8 @@ def owner_booking_email(business: Business, conv, slot: datetime, link: str | No
     lines += [f"{k.replace('_', ' ').capitalize()}: {v}" for k, v in lead.items()
               if k not in ("name", "phone", "email") and v]
     lines.append(f"Channel: {conv.channel}")
-    return {"subject": f"New {word} booked: {name}, {when}", "body": "\n".join(lines)}
+    return {"subject": f"New {word} booked: {name}, {when}", "body": "\n".join(lines),
+            "html": booking_html(business, word, lead, conv.channel, when, link, event_link, conv.hot)}
 
 
 def create_app(store: Store, decider: Decider, businesses: dict[str, Business]) -> FastAPI:

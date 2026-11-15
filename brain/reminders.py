@@ -12,6 +12,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 from brain.business import Business
+from brain.emails import reminder_html
 from brain.slots import format_slot
 from brain.store import Conversation, Store
 
@@ -30,6 +31,7 @@ class Reminder(BaseModel):
     booking_word: str
     link: str | None
     text: str
+    html: str = ""
     event_id: str | None = None  # n8n checks the event before sending
 
 
@@ -51,6 +53,13 @@ def _when(kind: str, slot: datetime, now: datetime, business: Business) -> str:
         days = (slot.astimezone(tz).date() - now.astimezone(tz).date()).days
         return f"{'today' if days == 0 else 'tomorrow'}, {full}"
     return f"on {full}"
+
+
+def _headline(word: str, when: str) -> str:
+    """'tomorrow, Mon 16 Nov, ...' -> 'Your consult is tomorrow'; 'in one hour, at ...' -> 'Your consult is in one hour'."""
+    if when.startswith("on "):
+        return f"Your {word} is coming up"
+    return f"Your {word} is {when.split(', ', 1)[0]}"
 
 
 def _kind(conv: Conversation, slot: datetime, booked_at: datetime, last_in: datetime | None,
@@ -85,11 +94,16 @@ def due_reminders(store: Store, businesses: dict[str, Business], business_id: st
         if not kind:
             continue
         when = _when(kind, slot, now, business)
-        lines = [f"Reminder: your {word} with {business.name} is {when}."]
+        sentence = f"Reminder: your {word} with {business.name} is {when}."
+        lines = [sentence]
         if conv.meeting_link:
             lines.append(f"Join by video: {conv.meeting_link}")
-        lines.append("If you need to change it, reply to this message.")
+        # True for email: the reminder email's Reply-To is the owner (a8d528c). Never sent on WhatsApp as HTML.
+        change = "If you need to change it, reply to this message."
+        lines.append(change)
         out.append(Reminder(conversation_id=conv.id, kind=kind, slot=conv.booked_slot, channel=conv.channel, to=to,
                             when_text=when, business_name=business.name, booking_word=word,
-                            link=conv.meeting_link, text="\n".join(lines), event_id=conv.event_id))
+                            link=conv.meeting_link, text="\n".join(lines), event_id=conv.event_id,
+                            html=reminder_html(business, word, _headline(word, when), format_slot(slot, business),
+                                               conv.meeting_link, f"{sentence} {change}")))
     return out

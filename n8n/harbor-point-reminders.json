@@ -188,8 +188,8 @@
         "operation": "send",
         "sendTo": "={{ $json.to }}",
         "subject": "={{ 'Reminder: your consult ' + $json.when_text }}",
-        "emailType": "text",
-        "message": "={{ $json.text }}",
+        "emailType": "html",
+        "message": "={{ $json.html }}",
         "options": {
           "appendAttribution": false,
           "replyTo": "={{ $env.OWNER_ALERT_EMAIL }}"

@@ -62,8 +62,8 @@
         "operation": "send",
         "sendTo": "={{ $env.OWNER_ALERT_EMAIL }}",
         "subject": "={{ $json.subject }}",
-        "emailType": "text",
-        "message": "={{ $json.body }}",
+        "emailType": "html",
+        "message": "={{ $json.html }}",
         "options": {
           "appendAttribution": false
         }

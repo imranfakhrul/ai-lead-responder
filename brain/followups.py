@@ -10,6 +10,7 @@ from datetime import datetime, timedelta
 from pydantic import BaseModel
 
 from brain.business import Business
+from brain.emails import followup_html
 from brain.store import Store
 
 QUIET = timedelta(hours=1)
@@ -20,6 +21,7 @@ class Followup(BaseModel):
     conversation_id: int
     subject: str
     body: str
+    html: str = ""
 
 
 def due_followups(store: Store, businesses: dict[str, Business], business_id: str,
@@ -41,5 +43,7 @@ def due_followups(store: Store, businesses: dict[str, Business], business_id: st
         lines += [f"Channel: {conv.channel}", "", "What was said:"]
         lines += [f"{'Lead' if role == 'lead' else 'Agent'}: {text}" for role, text, _ in conv.messages[-SHOW_MESSAGES:]]
         out.append(Followup(conversation_id=conv.id, subject=f"Lead did not book: {name} ({business.name})",
-                            body="\n".join(lines)))
+                            body="\n".join(lines),
+                            html=followup_html(business, lead, conv.channel, conv.hot,
+                                               [(role, text) for role, text, _ in conv.messages[-SHOW_MESSAGES:]])))
     return out

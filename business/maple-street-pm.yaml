@@ -3,6 +3,7 @@ id: maple-street-pm
 kind: property
 connector: buildium
 name: Maple Street Property Management
+brand_color: "#2F6B4F"  # accent colour of the emails
 timezone: America/New_York
 hours:  # showing hours
   mon: ["10:00", "18:00"]
