@@ -291,3 +291,9 @@ He created the Google Calendar and Gmail credentials in n8n (Client A) and put b
 **Checked (test mode, 15 Nov):** a throwaway copy of the workflow with the trigger swapped for a plain webhook that produces the trigger's output, and the two send nodes swapped for a local echo server. Enquiry → reply sent to `15551230000` through phone number id from the payload; same message id again → nothing sent (run 52: `ignore`); voice note → the fixed "please type" line, no AI call; status update → run stops at the trigger; "2" → booked Mon 16 Nov 9:30 AM, calendar event created, run 54 logs every step. Website form re-checked after the change (run 55). The copy is archived in n8n.
 
 **Not checked:** a real message through Meta. The 12 Nov temporary token expired, and the App ID and secret are not set. Left from testing: a consult on Mon 16 Nov 9:30 AM in "Harbor Point demo".
+
+**Connected to Meta (15 Nov, later).** He added both WhatsApp credentials in n8n and the App ID, secret and account id in `.env`. The first activation failed: the quick tunnel had died after two days while its container kept running, so Meta's callback check got "Failed to resolve host". Two lessons:
+- n8n stores a failed trigger per published version (`workflow_publication_trigger_status`) and does not retry it on later starts. Re-running `n8n_sync.py` makes a new version, and the next start activates it.
+- `stack.sh up` now always recreates the tunnel (`--force-recreate`), because a running tunnel container is no proof the address still works. The Meta callback reset in `up` ran for real and worked.
+
+After that, Meta's app subscription shows the new tunnel address with `messages` subscribed. Live message from his phone: next.

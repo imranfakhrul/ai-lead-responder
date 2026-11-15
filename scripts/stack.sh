@@ -41,7 +41,7 @@ clear_whatsapp_subscription() {
 case "${1:-}" in
   up)
     [ -f mocks/buildium-demo.json ] || python3 -I scripts/get_buildium_spec.py
-    docker compose up -d tunnel
+    docker compose up -d --force-recreate tunnel   # a quick tunnel can die while its container runs on
     url=""
     for _ in $(seq 1 30); do url="$(tunnel_url)"; [ -n "$url" ] && break; sleep 1; done
     [ -n "$url" ] || { echo "Tunnel gave no address after 30 s. See: scripts/stack.sh logs tunnel"; exit 1; }
