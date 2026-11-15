@@ -1,7 +1,8 @@
 """Imports n8n/*.json into the running n8n, publishes them, and archives retired workflows.
 
-It looks up the credentials he made in n8n (by type: Google Calendar OAuth2, Gmail OAuth2)
-and puts their ids into the nodes. Only ids, names and types are read — never secrets.
+It looks up the credentials he made in n8n (by type: Google Calendar OAuth2, Gmail OAuth2,
+WhatsApp OAuth, WhatsApp API) and puts their ids into the nodes. Without the WhatsApp OAuth
+credential the WhatsApp trigger is imported switched off, so the website form still publishes. Only ids, names and types are read — never secrets.
 Usage: python3 scripts/n8n_sync.py        (stack must be running)
 """
 
@@ -57,6 +58,8 @@ def main() -> None:
                     else:
                         missing.add(ctype)
                         del n["credentials"][ctype]
+                        if n["type"].endswith("whatsAppTrigger"):
+                            n["disabled"] = True  # else the whole workflow fails to publish, form included
                 if "credentials" in n and not n["credentials"]:
                     del n["credentials"]
             (Path(tmp) / f"{name}.json").write_text(json.dumps(wf))

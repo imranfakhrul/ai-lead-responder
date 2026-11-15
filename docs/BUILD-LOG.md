@@ -273,3 +273,21 @@ He created the Google Calendar and Gmail credentials in n8n (Client A) and put b
 **Checked (test mode):** both businesses: offer → book → calendar event → run log shows every step including "Adds it to Google Calendar" (0.9 s) and, for Maple Street, "Logs the enquiry in Buildium" and "Adds the showing to Buildium"; duplicate → ignore; missing fields → 400 with reasons; brain stopped → the Maple Street error alert ran once.
 
 **For WhatsApp and email (next):** the WhatsApp test number can send to only one workflow at a time (one callback URL per Meta app). Plan: Harbor Point gets WhatsApp; switch it to Maple Street only for that recording.
+
+## Task 8, WhatsApp channel (15 Nov 2026)
+
+**Where.** In the Harbor Point workflow, beside the website form. Meta allows one WhatsApp trigger per app, and the plan gives it to the law firm. Maple Street has none.
+
+**New nodes:** WhatsApp message (n8n's WhatsApp Trigger, field `messages`, status updates off) → Read WhatsApp (Meta's payload → the same `Inbound` shape as the form; sender `+<wa_id>`, the name from the WhatsApp profile, button and list picks count as text) → Typed message? (no → "Ask them to type it": voice notes, photos and stickers get one fixed line and never reach the AI) → the shared middle (free times → AI → booking). After the AI, **Reply where?** (a Switch) sends to the website or to WhatsApp. On WhatsApp it sends only when there is a reply, so a duplicate (Meta retries) gets nothing.
+
+**Why the WhatsApp Trigger and not a plain Webhook node.** Read in the n8n 2.44.4 node code: on start it registers the callback URL and the `messages` field with Meta itself, answers Meta's verify call, and checks `X-Hub-Signature-256` against the app secret (it drops anything unsigned). A plain webhook would need all three by hand, and a new callback typed into Meta after every tunnel restart. Cost: two credentials in n8n (App ID + secret; token + WhatsApp Business Account ID).
+
+**Two traps found:**
+- n8n's Webhook node refuses to run ("Unused Respond to Webhook node found in the workflow") when it is not set to answer through a Respond node and the workflow has one. That check is in the Webhook node only; the WhatsApp Trigger does not run it.
+- On start, the trigger fails if Meta still holds a different callback URL ("already has a webhook subscription"). The quick tunnel gets a new address on every `stack.sh up`, so `stack.sh up` now deletes the app's `whatsapp_business_account` subscription first (needs `META_APP_ID`, `META_APP_SECRET` in `.env`). **Not yet run against Meta** (no app secret yet).
+
+**Without the credentials**, `n8n_sync.py` imports the trigger switched off, because a trigger with no credential fails the whole publish and the website form would go down with it.
+
+**Checked (test mode, 15 Nov):** a throwaway copy of the workflow with the trigger swapped for a plain webhook that produces the trigger's output, and the two send nodes swapped for a local echo server. Enquiry → reply sent to `15551230000` through phone number id from the payload; same message id again → nothing sent (run 52: `ignore`); voice note → the fixed "please type" line, no AI call; status update → run stops at the trigger; "2" → booked Mon 16 Nov 9:30 AM, calendar event created, run 54 logs every step. Website form re-checked after the change (run 55). The copy is archived in n8n.
+
+**Not checked:** a real message through Meta. The 12 Nov temporary token expired, and the App ID and secret are not set. Left from testing: a consult on Mon 16 Nov 9:30 AM in "Harbor Point demo".

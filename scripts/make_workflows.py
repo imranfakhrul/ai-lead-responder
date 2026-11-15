@@ -17,6 +17,8 @@ OUT = Path(__file__).resolve().parent.parent / "n8n"
 CRED = {  # n8n_sync.py swaps in the ids of the credentials he created
     "googleCalendarOAuth2Api": {"id": "", "name": "Google Calendar account"},
     "gmailOAuth2": {"id": "", "name": "Gmail account"},
+    "whatsAppTriggerApi": {"id": "", "name": "WhatsApp OAuth account"},  # Meta app ID + app secret
+    "whatsAppApi": {"id": "", "name": "WhatsApp account"},  # permanent token + WhatsApp Business Account ID
 }
 
 # Workflows from the first build (one shared handler for both businesses). Archived on sync.
@@ -79,6 +81,25 @@ def respond(name, body, pos, code_=200):
     return node(name, "respondToWebhook", 1.1, {"respondWith": "json", "responseBody": body, "options": opts}, pos)
 
 
+def switch(name, outputs, pos):
+    """outputs: [(label, boolean expression)]; the first true one wins, none true = stop."""
+    rules = [{"conditions": {
+        "options": {"caseSensitive": True, "leftValue": "", "typeValidation": "loose", "version": 2},
+        "conditions": [{"id": str(uuid.uuid5(uuid.NAMESPACE_URL, name + label)), "leftValue": expr,
+                        "operator": {"type": "boolean", "operation": "true", "singleValue": True}}],
+        "combinator": "and"}, "renameOutput": True, "outputKey": label} for label, expr in outputs]
+    return node(name, "switch", 3.2, {"rules": {"values": rules}, "looseTypeValidation": True, "options": {}}, pos)
+
+
+def whatsapp_send(name, to, text, pos):
+    """Free-form text: allowed because the lead wrote first (Meta's 24-hour window)."""
+    return node(name, "whatsApp", 1.1, {
+        "resource": "message", "operation": "send",
+        "phoneNumberId": "={{ $('Read WhatsApp').first().json.phone_number_id }}",
+        "recipientPhoneNumber": to, "messageType": "text", "textBody": text, "additionalFields": {}},
+        pos, creds=["whatsAppApi"])
+
+
 def wire(*pairs):
     """pairs: (from, to) or (from, to, output_index)."""
     c = {}
@@ -114,6 +135,30 @@ return [{ json: { valid: true, started: Date.now(),
   received_at: new Date().toISOString(), business_id: '""" + business_id + r"""' } }];
 """
 
+
+# WhatsApp Trigger output: one item per change.value (status updates are filtered out by the trigger).
+READ_WHATSAPP_JS = r"""
+// One WhatsApp message -> the same shape as a form message. Buttons and list picks count as text.
+const v = $input.first().json;
+const m = v.messages?.[0];
+if (!m) return [];
+const text = String(m.text?.body ?? m.button?.text ?? m.interactive?.button_reply?.title
+                    ?? m.interactive?.list_reply?.title ?? '').trim();
+const phone = '+' + m.from;
+return [{ json: { is_text: text !== '', type: m.type, to: m.from, phone_number_id: v.metadata?.phone_number_id,
+  channel: 'whatsapp', message_id: m.id, sender: phone, name: v.contacts?.[0]?.profile?.name || null,
+  email: null, phone, text, received_at: new Date(Number(m.timestamp) * 1000 || Date.now()).toISOString(),
+  business_id: '%s' } }];
+"""
+
+# Whichever channel started this run; the other "Read ..." node did not execute.
+PICK_MESSAGE_JS = r"""
+const src = $('Read WhatsApp').isExecuted ? $('Read WhatsApp') : $('Read the form');
+const { valid, started, is_text, type, to, phone_number_id, ...message } = src.first().json;
+"""
+
+ASK_FOR_TEXT = ("=Thanks for your message. I can only read typed messages here. "
+                "Please type your question and I will reply straight away.")
 
 FREE_BUSY_BODY = ("={{ JSON.stringify({ timeMin: new Date().toISOString(),"
                   " timeMax: new Date(Date.now() + 14 * 864e5).toISOString(),"
@@ -165,8 +210,7 @@ def error_workflow(id_, business_name):
 HP_ID, HP_ERR = "LRharborPoint001", "LRharborErrors01"
 HP_NAME = "Harbor Point Immigration Law"
 
-HP_PREPARE = BUSY_JS % "CALENDAR_HARBOR_POINT" + r"""
-const { valid, started, ...message } = $('Read the form').first().json;
+HP_PREPARE = BUSY_JS % "CALENDAR_HARBOR_POINT" + PICK_MESSAGE_JS + r"""
 return [{ json: { ...message, busy } }];
 """
 
@@ -183,6 +227,12 @@ hp_nodes = [
     code("Read the form", read_form_js("harbor-point-law"), (220, 300)),
     if_("Complete?", "={{ $json.valid }}", "true", None, (440, 300)),
     respond("Ask to fix the form", "={{ JSON.stringify({ ok: false, problems: $json.problems }) }}", (660, 480), 400),
+    # Meta allows one WhatsApp trigger per app: Harbor Point has it (plan, 12 Nov).
+    node("WhatsApp message", "whatsAppTrigger", 1, {"updates": ["messages"], "options": {"messageStatusUpdates": []}},
+         (0, 660), creds=["whatsAppTriggerApi"], webhookId=str(uuid.uuid5(uuid.NAMESPACE_URL, "harbor-point-whatsapp"))),
+    code("Read WhatsApp", READ_WHATSAPP_JS % "harbor-point-law", (220, 660)),
+    if_("Typed message?", "={{ $json.is_text }}", "true", None, (440, 660)),
+    whatsapp_send("Ask them to type it", "={{ $json.to }}", ASK_FOR_TEXT, (660, 820)),
     http("Check free times", "POST", "https://www.googleapis.com/calendar/v3/freeBusy", (660, 280),
          body=FREE_BUSY_BODY % "CALENDAR_HARBOR_POINT", cred="googleCalendarOAuth2Api"),
     code("Prepare for the AI", HP_PREPARE, (880, 280)),
@@ -193,19 +243,30 @@ hp_nodes = [
          "=https://www.googleapis.com/calendar/v3/calendars/{{ encodeURIComponent($env.CALENDAR_HARBOR_POINT) }}/events",
          (1540, 140), body=EVENT_BODY % "consult", cred="googleCalendarOAuth2Api"),
     http("Mark as booked", "POST", "={{ $env.BRAIN_URL }}/booked", (1760, 140), body=MARK_BOOKED_BODY),
-    respond("Reply on the website", REPLY_BODY, (1980, 280)),
-    if_("New message?", "={{ $('Ask the AI').first().json.action }}", "notEquals", "ignore", (2200, 280)),
-    code("Log lead in Clio", HP_CLIO, (2420, 200)),
-    if_("Urgent?", "={{ $('Ask the AI').first().json.alert_owner }}", "true", None, (2640, 200)),
-    owner_email((2860, 120), HP_NAME),
+    # Website: always answer the browser. WhatsApp: send only when there is something to say (a duplicate has none).
+    switch("Reply where?", [
+        ("Website", "={{ !$('Read WhatsApp').isExecuted }}"),
+        ("WhatsApp", "={{ $('Read WhatsApp').isExecuted && !!$('Ask the AI').first().json.reply_text }}"),
+    ], (1980, 280)),
+    respond("Reply on the website", REPLY_BODY, (2200, 180)),
+    whatsapp_send("Reply on WhatsApp", "={{ $('Read WhatsApp').first().json.to }}",
+                  "={{ $('Ask the AI').first().json.reply_text }}", (2200, 400)),
+    if_("New message?", "={{ $('Ask the AI').first().json.action }}", "notEquals", "ignore", (2420, 280)),
+    code("Log lead in Clio", HP_CLIO, (2640, 200)),
+    if_("Urgent?", "={{ $('Ask the AI').first().json.alert_owner }}", "true", None, (2860, 200)),
+    owner_email((3080, 120), HP_NAME),
 ]
 hp_conn = wire(
     ("Website form", "Read the form"), ("Read the form", "Complete?"),
     ("Complete?", "Check free times", 0), ("Complete?", "Ask to fix the form", 1),
+    ("WhatsApp message", "Read WhatsApp"), ("Read WhatsApp", "Typed message?"),
+    ("Typed message?", "Check free times", 0), ("Typed message?", "Ask them to type it", 1),
     ("Check free times", "Prepare for the AI"), ("Prepare for the AI", "Ask the AI"), ("Ask the AI", "Book consult?"),
-    ("Book consult?", "Add to calendar", 0), ("Book consult?", "Reply on the website", 1),
-    ("Add to calendar", "Mark as booked"), ("Mark as booked", "Reply on the website"),
-    ("Reply on the website", "New message?"), ("New message?", "Log lead in Clio", 0),
+    ("Book consult?", "Add to calendar", 0), ("Book consult?", "Reply where?", 1),
+    ("Add to calendar", "Mark as booked"), ("Mark as booked", "Reply where?"),
+    ("Reply where?", "Reply on the website", 0), ("Reply where?", "Reply on WhatsApp", 1),
+    ("Reply on the website", "New message?"), ("Reply on WhatsApp", "New message?"),
+    ("New message?", "Log lead in Clio", 0),
     ("Log lead in Clio", "Urgent?"), ("Urgent?", "Alert the owner", 0),
 )
 

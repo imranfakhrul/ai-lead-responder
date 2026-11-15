@@ -86,6 +86,103 @@
       }
     },
     {
+      "id": "5f5f451f-9d2f-55e9-abcf-b389001b5e7a",
+      "name": "WhatsApp message",
+      "type": "n8n-nodes-base.whatsAppTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        660
+      ],
+      "parameters": {
+        "updates": [
+          "messages"
+        ],
+        "options": {
+          "messageStatusUpdates": []
+        }
+      },
+      "credentials": {
+        "whatsAppTriggerApi": {
+          "id": "",
+          "name": "WhatsApp OAuth account"
+        }
+      },
+      "webhookId": "c94139eb-dc4b-5018-8b47-17acef6437d6"
+    },
+    {
+      "id": "add8da2b-de60-5a82-b8af-6397ab635a63",
+      "name": "Read WhatsApp",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        660
+      ],
+      "parameters": {
+        "jsCode": "// One WhatsApp message -> the same shape as a form message. Buttons and list picks count as text.\nconst v = $input.first().json;\nconst m = v.messages?.[0];\nif (!m) return [];\nconst text = String(m.text?.body ?? m.button?.text ?? m.interactive?.button_reply?.title\n                    ?? m.interactive?.list_reply?.title ?? '').trim();\nconst phone = '+' + m.from;\nreturn [{ json: { is_text: text !== '', type: m.type, to: m.from, phone_number_id: v.metadata?.phone_number_id,\n  channel: 'whatsapp', message_id: m.id, sender: phone, name: v.contacts?.[0]?.profile?.name || null,\n  email: null, phone, text, received_at: new Date(Number(m.timestamp) * 1000 || Date.now()).toISOString(),\n  business_id: 'harbor-point-law' } }];"
+      }
+    },
+    {
+      "id": "e547cb0f-49b3-5b9f-90dd-bf312c94d737",
+      "name": "Typed message?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        660
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "110929f5-daf7-5a75-86b5-1a8a9eebd4a4",
+              "leftValue": "={{ $json.is_text }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "f04c2641-997c-5fd4-86c2-b3cad309ea59",
+      "name": "Ask them to type it",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        820
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "phoneNumberId": "={{ $('Read WhatsApp').first().json.phone_number_id }}",
+        "recipientPhoneNumber": "={{ $json.to }}",
+        "messageType": "text",
+        "textBody": "=Thanks for your message. I can only read typed messages here. Please type your question and I will reply straight away.",
+        "additionalFields": {}
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "id": "",
+          "name": "WhatsApp account"
+        }
+      }
+    },
+    {
       "id": "cf1799b6-d582-5d8c-8c5c-89ec35c432d6",
       "name": "Check free times",
       "type": "n8n-nodes-base.httpRequest",
@@ -123,7 +220,7 @@
         280
       ],
       "parameters": {
-        "jsCode": "const cal = $('Check free times').first().json.calendars?.[$env.CALENDAR_HARBOR_POINT];\nif (!cal) throw new Error('Google Calendar returned no free/busy data — check the calendar id in .env');\nif (cal.errors?.length) throw new Error('Google Calendar free/busy: ' + JSON.stringify(cal.errors));\nconst busy = (cal.busy || []).map(b => [b.start, b.end]);\n\nconst { valid, started, ...message } = $('Read the form').first().json;\nreturn [{ json: { ...message, busy } }];"
+        "jsCode": "const cal = $('Check free times').first().json.calendars?.[$env.CALENDAR_HARBOR_POINT];\nif (!cal) throw new Error('Google Calendar returned no free/busy data — check the calendar id in .env');\nif (cal.errors?.length) throw new Error('Google Calendar free/busy: ' + JSON.stringify(cal.errors));\nconst busy = (cal.busy || []).map(b => [b.start, b.end]);\n\nconst src = $('Read WhatsApp').isExecuted ? $('Read WhatsApp') : $('Read the form');\nconst { valid, started, is_text, type, to, phone_number_id, ...message } = src.first().json;\n\nreturn [{ json: { ...message, busy } }];"
       }
     },
     {
@@ -229,13 +326,79 @@
       }
     },
     {
-      "id": "999cb23b-ed4e-569f-a925-53d4c9b32bed",
+      "id": "bd474986-770b-562c-93e3-40e66248f0d3",
+      "name": "Reply where?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1980,
+        280
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "b8e8620a-40ff-5838-ba0c-632bd0e54ba6",
+                    "leftValue": "={{ !$('Read WhatsApp').isExecuted }}",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Website"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "39e85d9a-83c7-581c-bb5f-09a32ade03cd",
+                    "leftValue": "={{ $('Read WhatsApp').isExecuted && !!$('Ask the AI').first().json.reply_text }}",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "WhatsApp"
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "4f4ca773-367d-5866-bb76-946ea9f918fb",
       "name": "Reply on the website",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
       "position": [
-        1980,
-        280
+        2200,
+        180
       ],
       "parameters": {
         "respondWith": "json",
@@ -244,12 +407,37 @@
       }
     },
     {
-      "id": "009ff45c-e28a-5bdc-91dd-46bad6d4add8",
+      "id": "2c2c7040-17f9-57ad-ab3b-c247279f04a3",
+      "name": "Reply on WhatsApp",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        2200,
+        400
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "phoneNumberId": "={{ $('Read WhatsApp').first().json.phone_number_id }}",
+        "recipientPhoneNumber": "={{ $('Read WhatsApp').first().json.to }}",
+        "messageType": "text",
+        "textBody": "={{ $('Ask the AI').first().json.reply_text }}",
+        "additionalFields": {}
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "id": "",
+          "name": "WhatsApp account"
+        }
+      }
+    },
+    {
+      "id": "fa9ac023-0a83-5758-bf82-ec3ba73c9810",
       "name": "New message?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        2200,
+        2420,
         280
       ],
       "parameters": {
@@ -262,7 +450,7 @@
           },
           "conditions": [
             {
-              "id": "c19c2ef9-9a6b-558f-94f8-c9313df730ed",
+              "id": "725979b1-de87-5916-a762-68c567fb7e6d",
               "leftValue": "={{ $('Ask the AI').first().json.action }}",
               "operator": {
                 "type": "string",
@@ -278,12 +466,12 @@
       }
     },
     {
-      "id": "8527dd73-734a-5c87-bc8f-9f9bbc4c1d6e",
+      "id": "bdb83d57-4322-5933-8fc6-e35dc4f7b607",
       "name": "Log lead in Clio",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        2420,
+        2640,
         200
       ],
       "parameters": {
@@ -291,12 +479,12 @@
       }
     },
     {
-      "id": "51c5c145-c537-5b3a-9a91-5a0dd3317c76",
+      "id": "60541eea-db82-5f3d-9455-222d21202768",
       "name": "Urgent?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        2640,
+        2860,
         200
       ],
       "parameters": {
@@ -309,7 +497,7 @@
           },
           "conditions": [
             {
-              "id": "813a28a8-abec-57aa-9fc3-f0eccd8a6cab",
+              "id": "4d82a904-c7f4-5b77-a713-ef7a626f0df0",
               "leftValue": "={{ $('Ask the AI').first().json.alert_owner }}",
               "operator": {
                 "type": "boolean",
@@ -325,12 +513,12 @@
       }
     },
     {
-      "id": "eada2d08-57ef-5de1-9184-3e748ae77d5f",
+      "id": "aee3a503-f09a-5ec2-8380-64fd43946bd5",
       "name": "Alert the owner",
       "type": "n8n-nodes-base.gmail",
       "typeVersion": 2.1,
       "position": [
-        2860,
+        3080,
         120
       ],
       "parameters": {
@@ -393,6 +581,46 @@
         ]
       ]
     },
+    "WhatsApp message": {
+      "main": [
+        [
+          {
+            "node": "Read WhatsApp",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read WhatsApp": {
+      "main": [
+        [
+          {
+            "node": "Typed message?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Typed message?": {
+      "main": [
+        [
+          {
+            "node": "Check free times",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ask them to type it",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
     "Check free times": {
       "main": [
         [
@@ -437,7 +665,7 @@
         ],
         [
           {
-            "node": "Reply on the website",
+            "node": "Reply where?",
             "type": "main",
             "index": 0
           }
@@ -459,7 +687,25 @@
       "main": [
         [
           {
+            "node": "Reply where?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reply where?": {
+      "main": [
+        [
+          {
             "node": "Reply on the website",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reply on WhatsApp",
             "type": "main",
             "index": 0
           }
@@ -467,6 +713,17 @@
       ]
     },
     "Reply on the website": {
+      "main": [
+        [
+          {
+            "node": "New message?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reply on WhatsApp": {
       "main": [
         [
           {

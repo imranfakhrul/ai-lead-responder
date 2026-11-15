@@ -23,6 +23,21 @@ tunnel_url() {
   docker compose logs tunnel 2>/dev/null | grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' | tail -1 || true
 }
 
+# The tunnel address changes on every start. n8n's WhatsApp trigger refuses to register while
+# Meta still holds the old address ("already has a webhook subscription"), so drop it first;
+# n8n registers the new one when it starts. Needs META_APP_ID and META_APP_SECRET in .env.
+clear_whatsapp_subscription() {
+  local id secret
+  id="$(grep '^META_APP_ID=' .env | cut -d= -f2-)"; secret="$(grep '^META_APP_SECRET=' .env | cut -d= -f2-)"
+  [ -n "$id" ] && [ -n "$secret" ] || { echo "WhatsApp: META_APP_ID/META_APP_SECRET not in .env, skipping Meta callback reset."; return 0; }
+  if curl -sf -X DELETE "https://graph.facebook.com/v23.0/$id/subscriptions" \
+       --data-urlencode "object=whatsapp_business_account" --data-urlencode "access_token=$id|$secret" >/dev/null; then
+    echo "WhatsApp: old Meta callback removed; n8n registers the new address on start."
+  else
+    echo "WhatsApp: could not reset the Meta callback (check META_APP_ID/META_APP_SECRET)."
+  fi
+}
+
 case "${1:-}" in
   up)
     [ -f mocks/buildium-demo.json ] || python3 -I scripts/get_buildium_spec.py
@@ -30,13 +45,14 @@ case "${1:-}" in
     url=""
     for _ in $(seq 1 30); do url="$(tunnel_url)"; [ -n "$url" ] && break; sleep 1; done
     [ -n "$url" ] || { echo "Tunnel gave no address after 30 s. See: scripts/stack.sh logs tunnel"; exit 1; }
+    clear_whatsapp_subscription
     WEBHOOK_URL="$url/" docker compose up -d --build --wait brain buildium-mock n8n
     echo
     echo "Brain:          http://localhost:8100/health"
     echo "n8n:            http://localhost:5679"
     echo "Buildium mock:  http://localhost:4010"
     echo "Public address: $url"
-    echo "Meta callback:  $url/webhook/<path of the WhatsApp trigger>  (update it in Meta after every restart)"
+    echo "WhatsApp:       Meta callback is set by n8n itself (Harbor Point workflow)"
     ;;
   down) docker compose down ;;
   url)  tunnel_url ;;
