@@ -297,3 +297,5 @@ He created the Google Calendar and Gmail credentials in n8n (Client A) and put b
 - `stack.sh up` now always recreates the tunnel (`--force-recreate`), because a running tunnel container is no proof the address still works. The Meta callback reset in `up` ran for real and worked.
 
 After that, Meta's app subscription shows the new tunnel address with `messages` subscribed. Live message from his phone: next.
+
+**First real WhatsApp round trip (15 Nov, 4:36 PM Dhaka).** His phone → Meta → tunnel → n8n → brain → WhatsApp reply on his phone. n8n execution 130, green, 2.9 s. The first try (4:29) failed at "Reply on WhatsApp" with Meta's "Authorization Error": the system user token had the WhatsApp permissions but no WhatsApp account assigned (`debug_token` showed 0 target ids). He assigned the account and made a new token. Test mode, so the reply was the scripted one; the AI run comes next.
