@@ -103,10 +103,12 @@ def handle_inbound(inbound: Inbound, store: Store, decider: Decider,
     def finish(action, reply_text=None, *, hot=False, alert=False, summary="", slot=None) -> Outbound:
         if reply_text:
             store.add_message(conv.id, "agent", reply_text, now)
+        if alert:  # n8n emails the owner now; that is this lead's one email, so no follow-up later
+            store.mark_owner_emailed(conv.id, now)
         latest = store.get_conversation(conv.id)
         return Outbound(action=action, reply_text=reply_text, slot_to_book=slot,
                         slot_end=slot + timedelta(minutes=business.slot_minutes) if slot else None,
-                        hot=hot, alert_owner=alert or hot, lead=latest.lead, summary=summary,
+                        hot=hot, alert_owner=alert, lead=latest.lead, summary=summary,
                         conversation_id=conv.id, run_id=run, business_id=business.id,
                         is_new=is_new, links=latest.links)
 

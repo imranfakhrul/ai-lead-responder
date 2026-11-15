@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from brain.business import Business, load_all
 from brain.decide import Decider
 from brain.flow import Inbound, Outbound, UnknownBusiness, confirmation_text, handle_inbound
+from brain.followups import Followup, due_followups
 from brain.reminders import Reminder, due_reminders
 from brain.slots import format_slot
 from brain.store import Store
@@ -38,6 +39,10 @@ class Booked(BaseModel):
 class BookingChange(BaseModel):
     slot: str | None = None  # the event's new start, when someone moved it in Google Calendar
     cancelled: bool = False
+
+
+class FollowupSent(BaseModel):
+    conversation_id: int
 
 
 class ReminderSent(BaseModel):
@@ -129,6 +134,18 @@ def create_app(store: Store, decider: Decider, businesses: dict[str, Business]) 
     @app.post("/reminders/sent")
     def reminders_sent(r: ReminderSent) -> dict:
         store.mark_reminder_sent(r.conversation_id, r.kind, r.slot, datetime.now(timezone.utc))
+        return {"ok": True}
+
+    @app.get("/followups/due")
+    def followups_due(business_id: str, now: datetime | None = None) -> list[Followup]:
+        """n8n polls this every 15 minutes: leads quiet for an hour, not booked, owner not yet emailed."""
+        if business_id not in businesses:
+            raise HTTPException(status_code=404, detail="unknown business")
+        return due_followups(store, businesses, business_id, now or datetime.now(timezone.utc))
+
+    @app.post("/followups/sent")
+    def followups_sent(f: FollowupSent) -> dict:
+        store.mark_owner_emailed(f.conversation_id, datetime.now(timezone.utc))
         return {"ok": True}
 
     @app.post("/conversations/{conversation_id}/links")

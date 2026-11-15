@@ -191,8 +191,9 @@ MARK_BOOKED_BODY = ("={{ JSON.stringify({ conversation_id: $('Ask the AI').first
                     " event_link: $json.htmlLink || null }) }}")
 # the brain times this step and writes the confirmation, with the Meet link when there is one
 
-# A booking has its own owner email (time, Meet link, calendar link), so the urgent alert skips it.
-URGENT = "={{ $('Ask the AI').first().json.alert_owner && $('Ask the AI').first().json.action !== 'book' }}"
+# One email per lead (15 Nov): the brain sets alert_owner only when code promised the lead a person
+# (AI down, no free times, a booked lead writing again). Bookings and quiet leads have their own emails.
+URGENT = "={{ $('Ask the AI').first().json.alert_owner }}"
 BOOKED = "$('Mark as booked').first().json.owner_email"
 
 
@@ -212,7 +213,7 @@ REPLY_BODY = ("={{ JSON.stringify({ ok: true, action: $('Ask the AI').first().js
 def owner_email(pos, business_name):
     a = "$('Ask the AI').first().json"
     return gmail("Alert the owner", "={{ $env.OWNER_ALERT_EMAIL }}",
-                 "={{ (" + a + ".hot ? 'Urgent lead' : 'Lead needs a reply') + ' — " + business_name + "' }}",
+                 "={{ (" + a + ".hot ? 'Urgent: lead needs a reply' : 'Lead needs a reply') + ' — " + business_name + "' }}",
                  "={{ [" + a + ".summary, '', 'Name: ' + (" + a + ".lead.name || '-'),"
                  " 'Email: ' + (" + a + ".lead.email || '-'), 'Phone: ' + (" + a + ".lead.phone || '-'),"
                  " 'Last reply sent: ' + (" + SENT_TEXT + " || '-'),"
@@ -463,6 +464,24 @@ def reminder_workflow(id_, business_id, business_name, booking_word, err_id, cal
     return workflow(id_, f"{business_name} — {booking_word} reminders", nodes, conn, err_id)
 
 
+HP_FOLLOW, MS_FOLLOW = "LRharborFollow01", "LRmapleFollow001"
+QUIET_LEADS = "Find leads who did not book"
+
+
+def followup_workflow(id_, business_id, business_name, err_id):
+    """An hour after a lead goes quiet without booking, one email so the owner can reach out."""
+    nodes = [
+        node("Every 15 minutes", "scheduleTrigger", 1.2,
+             {"rule": {"interval": [{"field": "minutes", "minutesInterval": 15}]}}, (0, 300)),
+        http(QUIET_LEADS, "GET", "={{ $env.BRAIN_URL }}/followups/due", (220, 300), query={"business_id": business_id}),
+        gmail("Email the owner", "={{ $env.OWNER_ALERT_EMAIL }}", "={{ $json.subject }}", "={{ $json.body }}", (440, 300)),
+        http("Mark as emailed", "POST", "={{ $env.BRAIN_URL }}/followups/sent", (660, 300),
+             body="={{ JSON.stringify({ conversation_id: $('" + QUIET_LEADS + "').item.json.conversation_id }) }}"),
+    ]
+    conn = wire(("Every 15 minutes", QUIET_LEADS), (QUIET_LEADS, "Email the owner"), ("Email the owner", "Mark as emailed"))
+    return workflow(id_, f"{business_name} — leads who did not book", nodes, conn, err_id)
+
+
 def main() -> None:
     OUT.mkdir(exist_ok=True)
     for old in OUT.glob("*.json"):
@@ -472,6 +491,8 @@ def main() -> None:
         "harbor-point-lead-responder": workflow(HP_ID, f"{HP_NAME} — lead responder", hp_nodes, hp_conn, HP_ERR),
         "maple-street-errors": error_workflow(MS_ERR, MS_NAME),
         "maple-street-lead-responder": workflow(MS_ID, f"{MS_NAME} — lead responder", ms_nodes, ms_conn, MS_ERR),
+        "harbor-point-followups": followup_workflow(HP_FOLLOW, "harbor-point-law", HP_NAME, HP_ERR),
+        "maple-street-followups": followup_workflow(MS_FOLLOW, "maple-street-pm", MS_NAME, MS_ERR),
         "harbor-point-reminders": reminder_workflow(HP_REMIND, "harbor-point-law", HP_NAME, "consult", HP_ERR, "CALENDAR_HARBOR_POINT", True),
         "maple-street-reminders": reminder_workflow(MS_REMIND, "maple-street-pm", MS_NAME, "showing", MS_ERR, "CALENDAR_MAPLE_STREET", False),
     }

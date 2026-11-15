@@ -61,9 +61,11 @@ class Store:
         if "links" not in cols:  # added in Task 8; older databases get the column here
             self.db.execute("ALTER TABLE conversations ADD COLUMN links TEXT NOT NULL DEFAULT '{}'")
             self.db.commit()
-        for col in ("meeting_link", "booked_at", "event_id"):  # added 15 Nov (Meet link and reminders)
+        for col in ("meeting_link", "booked_at", "event_id", "owner_emailed_at"):  # added 15 Nov (Meet link and reminders)
             if col not in cols:
                 self.db.execute(f"ALTER TABLE conversations ADD COLUMN {col} TEXT")
+                if col == "owner_emailed_at":  # older leads count as handled: no flood of "did not book" emails
+                    self.db.execute("UPDATE conversations SET owner_emailed_at = last_at")
                 self.db.commit()
 
     def seen_message(self, channel: str, message_id: str) -> bool:
@@ -104,6 +106,19 @@ class Store:
         rows = self.db.execute("SELECT id FROM conversations WHERE business_id=? AND stage='booked'",
                                (business_id,)).fetchall()
         return [self.get_conversation(r["id"]) for r in rows]
+
+    def unemailed_open_conversations(self, business_id: str) -> list[Conversation]:
+        """Not booked, cancelled or spam, and the owner has had no email about this lead yet."""
+        rows = self.db.execute(
+            "SELECT id FROM conversations WHERE business_id=? AND stage NOT IN ('booked', 'cancelled', 'spam') "
+            "AND owner_emailed_at IS NULL", (business_id,)).fetchall()
+        return [self.get_conversation(r["id"]) for r in rows]
+
+    def mark_owner_emailed(self, conversation_id: int, at: datetime) -> None:
+        """One email per lead (15 Nov): set when the flow alerts the owner or the follow-up goes out."""
+        self.db.execute("UPDATE conversations SET owner_emailed_at=? WHERE id=? AND owner_emailed_at IS NULL",
+                        (at.isoformat(), conversation_id))
+        self.db.commit()
 
     def last_inbound_at(self, conversation_id: int) -> datetime | None:
         """When the lead last wrote. WhatsApp allows free text for 24 hours after this."""

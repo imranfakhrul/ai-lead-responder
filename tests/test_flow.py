@@ -141,9 +141,11 @@ def test_property_rent_from_catalog_is_allowed(store):
     assert out.reply_text == "Oak Ave 2B is $1,850 a month."
 
 
-def test_hot_lead_alerts_owner(store):
+def test_hot_lead_is_marked_but_does_not_email_the_owner_per_message(store):
+    # His decision, 15 Nov: one email per lead (the booking, or the "did not book" follow-up),
+    # not one per message. A hot lead is flagged in those emails instead.
     out = handle_inbound(msg(), store, FakeDecider(decision(hot=True)), BUSINESSES, NOW)
-    assert out.hot and out.alert_owner
+    assert out.hot and not out.alert_owner
 
 
 def test_run_log_has_named_steps_in_order(store):
