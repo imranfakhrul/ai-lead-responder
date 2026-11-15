@@ -299,3 +299,9 @@ He created the Google Calendar and Gmail credentials in n8n (Client A) and put b
 After that, Meta's app subscription shows the new tunnel address with `messages` subscribed. Live message from his phone: next.
 
 **First real WhatsApp round trip (15 Nov, 4:36 PM Dhaka).** His phone → Meta → tunnel → n8n → brain → WhatsApp reply on his phone. n8n execution 130, green, 2.9 s. The first try (4:29) failed at "Reply on WhatsApp" with Meta's "Authorization Error": the system user token had the WhatsApp permissions but no WhatsApp account assigned (`debug_token` showed 0 target ids). He assigned the account and made a new token. Test mode, so the reply was the scripted one; the AI run comes next.
+
+**Live AI run on WhatsApp (15 Nov, 4:41-4:42 PM Dhaka).** Runs 60-62, conversation from his phone, model `gemini-3.1-flash-lite` (3.8-flash returned 503 after 26 s of retries on the first try, run 59, and the holding reply went out as designed). H-1B transfer, three weeks → the AI stated the $150 consult and asked for country and sponsor (4.3 s AI time) → "India, Brightline Software in Boston" → three Monday times (1.4 s) → "2" → booked Mon 16 Nov 10:00 AM New York, calendar event in 1.0 s (1.2 s AI time). Whole chat about a minute on the phone.
+
+**Fixed from that run:** the booking line said "You'll get a confirmation shortly", but nothing else is sent (no calendar invite, no email on WhatsApp). Now: "This message is your confirmation." Test first; 63 pass. The 13 Nov case-study image `02-conversation` still shows the old line, as it was said in that run.
+
+**Gap seen, not built:** the business file says the $150 consult is "paid when you book", but no payment step exists.

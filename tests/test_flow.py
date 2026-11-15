@@ -98,6 +98,14 @@ def test_chosen_slot_books(store):
     assert "12:30 PM (New York time)" in out.reply_text
 
 
+def test_booking_reply_promises_nothing_that_is_not_sent(store):
+    # Nothing else goes to the lead after booking (no invite, no email on WhatsApp), so the
+    # confirmation must not say one is coming. Found in the live WhatsApp run, 15 Nov.
+    out = _offer_then_pick(store)
+    assert "confirmation shortly" not in out.reply_text
+    assert "this message is your confirmation" in out.reply_text.lower()
+
+
 def test_chosen_slot_now_busy_offers_new_slots(store):
     taken = (datetime(2026, 11, 11, 12, 30, tzinfo=NY), datetime(2026, 11, 11, 13, 0, tzinfo=NY))
     out = _offer_then_pick(store, busy_at_pick=[taken])

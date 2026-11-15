@@ -123,7 +123,8 @@ def handle_inbound(inbound: Inbound, store: Store, decider: Decider,
             end = chosen + timedelta(minutes=business.slot_minutes)
             taken = any(overlaps((chosen, end), b) for b in inbound.busy)
         if not taken:
-            text = f"You're booked: {format_slot(chosen, business)}. You'll get a confirmation shortly."
+            # Nothing else is sent after this (no invite, no email), so promise nothing more.
+            text = f"You're booked: {format_slot(chosen, business)}. This message is your confirmation."
             return finish("book", text, hot=hot, summary=d.summary, slot=chosen)
         slots = free_slots(business, inbound.busy, now)
         store.update_conversation(conv.id, offered_slots=[s.isoformat() for s in slots], stage="slots_offered")
