@@ -10,7 +10,7 @@ from pydantic import BaseModel
 
 from brain.business import Business, load_all
 from brain.decide import Decider
-from brain.flow import Inbound, Outbound, UnknownBusiness, handle_inbound
+from brain.flow import Inbound, Outbound, UnknownBusiness, confirmation_text, handle_inbound
 from brain.store import Store
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -29,6 +29,7 @@ class Booked(BaseModel):
     event_id: str = ""
     run_id: int | None = None  # when given, the run log gets "Adds it to Google Calendar"
     ms: int = 0
+    meet_link: str | None = None  # Google Calendar's hangoutLink, when the event has a Meet
 
 
 def create_app(store: Store, decider: Decider, businesses: dict[str, Business]) -> FastAPI:
@@ -52,15 +53,19 @@ def create_app(store: Store, decider: Decider, businesses: dict[str, Business]) 
     @app.post("/booked")
     def booked(b: Booked) -> dict:
         try:
-            store.get_conversation(b.conversation_id)
+            conv = store.get_conversation(b.conversation_id)
         except KeyError:
             raise HTTPException(status_code=404, detail="unknown conversation")
-        store.update_conversation(b.conversation_id, stage="booked", booked_slot=b.slot)
+        business = businesses[conv.business_id]
+        link = b.meet_link if business.video_meeting else None
+        store.update_conversation(b.conversation_id, stage="booked", booked_slot=b.slot, meeting_link=link,
+                                  booked_at=datetime.now(timezone.utc).isoformat())
         if b.run_id is not None:
             started = answered_at.pop(b.run_id, None)
             ms = b.ms or (round((time.monotonic() - started) * 1000) if started else 0)
             store.add_step(b.run_id, "Adds it to Google Calendar", f"event {b.event_id}", ms, True)
-        return {"ok": True}
+        # Written here, after the event exists, so it can carry the Meet link. n8n sends this text.
+        return {"ok": True, "reply_text": confirmation_text(business, datetime.fromisoformat(b.slot), link)}
 
     @app.post("/conversations/{conversation_id}/links")
     def links(conversation_id: int, links: dict[str, str], run_id: int | None = None,

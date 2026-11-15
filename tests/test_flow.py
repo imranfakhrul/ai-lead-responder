@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from brain.api import create_app
 from brain.business import load_all
 from brain.decide import Decision, DecisionError
-from brain.flow import HOLDING_ERROR, OFFER_LEAD_IN, Inbound, UnknownBusiness, handle_inbound
+from brain.flow import HOLDING_ERROR, OFFER_LEAD_IN, Inbound, UnknownBusiness, confirmation_text, handle_inbound
 from brain.guard import HOLDING_PRICE
 from brain.store import Store
 
@@ -256,3 +256,36 @@ def test_offer_drops_a_promise_that_someone_will_follow_up(store):
 def test_offer_keeps_ai_text_without_times(store):
     out = handle_inbound(msg(), store, FakeDecider(decision(missing=[], reply="Thank you, that helps.")), BUSINESSES, NOW)
     assert out.reply_text.startswith("Thank you, that helps.")
+
+
+# --- confirmation with the video link (plan 2026-11-15, Task 1) ---
+
+def test_confirmation_with_video_link():
+    hp = BUSINESSES["harbor-point-law"]
+    text = confirmation_text(hp, datetime(2026, 11, 16, 11, 0, tzinfo=NY), "https://meet.google.com/abc-defg-hij")
+    assert text == ("You're booked: Mon 16 Nov, 11:00 AM (New York time).\n"
+                    "Join by video: https://meet.google.com/abc-defg-hij\n"
+                    "This message is your confirmation.")
+
+
+def test_confirmation_without_link_when_calendar_gave_none():
+    text = confirmation_text(BUSINESSES["harbor-point-law"], datetime(2026, 11, 16, 11, 0, tzinfo=NY), None)
+    assert "Join by video" not in text and text.endswith("This message is your confirmation.")
+
+
+def test_property_showing_never_gets_a_video_link():
+    text = confirmation_text(BUSINESSES["maple-street-pm"], datetime(2026, 11, 16, 11, 0, tzinfo=NY),
+                             "https://meet.google.com/x")
+    assert "meet.google.com" not in text
+
+
+def test_api_booked_returns_confirmation_and_stores_link(tmp_path):
+    store = Store(tmp_path / "t.db")
+    client = TestClient(create_app(store, FakeDecider(decision()), BUSINESSES))
+    cid = client.post("/inbound", json=msg().model_dump(mode="json")).json()["conversation_id"]
+    r = client.post("/booked", json={"conversation_id": cid, "slot": "2026-11-16T11:00:00-05:00",
+                                     "meet_link": "https://meet.google.com/abc-defg-hij"}).json()
+    assert r["reply_text"].startswith("You're booked: Mon 16 Nov, 11:00 AM (New York time).")
+    assert "Join by video: https://meet.google.com/abc-defg-hij" in r["reply_text"]
+    conv = store.get_conversation(cid)
+    assert conv.meeting_link == "https://meet.google.com/abc-defg-hij" and conv.booked_at

@@ -20,6 +20,15 @@ SLOT_TAKEN = "That time was just taken — here are the next three."
 OFFER_LEAD_IN = "Thanks, that's everything the team needs before a call."
 
 
+def confirmation_text(business: Business, slot: datetime, link: str | None = None) -> str:
+    """The booking confirmation, written by code. Nothing else is sent after it, so it promises nothing more."""
+    lines = [f"You're booked: {format_slot(slot, business)}."]
+    if link and business.video_meeting:
+        lines.append(f"Join by video: {link}")
+    lines.append("This message is your confirmation.")
+    return "\n".join(lines)
+
+
 class Inbound(BaseModel):
     channel: Literal["form", "email", "whatsapp"]
     message_id: str
@@ -124,7 +133,7 @@ def handle_inbound(inbound: Inbound, store: Store, decider: Decider,
             taken = any(overlaps((chosen, end), b) for b in inbound.busy)
         if not taken:
             # Nothing else is sent after this (no invite, no email), so promise nothing more.
-            text = f"You're booked: {format_slot(chosen, business)}. This message is your confirmation."
+            text = confirmation_text(business, chosen)
             return finish("book", text, hot=hot, summary=d.summary, slot=chosen)
         slots = free_slots(business, inbound.busy, now)
         store.update_conversation(conv.id, offered_slots=[s.isoformat() for s in slots], stage="slots_offered")

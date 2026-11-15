@@ -36,6 +36,7 @@ class Business(BaseModel):
     qualifying: list[str]
     never: list[str]
     hot_rule: str
+    video_meeting: bool = False  # True: n8n adds a Meet link and the confirmation carries it
 
     @field_validator("timezone")
     @classmethod

@@ -9,7 +9,7 @@ from typing import Literal
 
 Stage = Literal["new", "qualifying", "slots_offered", "booked", "spam"]
 NEW_CONVERSATION_AFTER = timedelta(days=7)
-_UPDATABLE = {"stage", "lead", "offered_slots", "booked_slot", "hot"}
+_UPDATABLE = {"stage", "lead", "offered_slots", "booked_slot", "hot", "meeting_link", "booked_at"}
 _JSON_FIELDS = {"lead", "offered_slots"}
 
 _SCHEMA = """
@@ -43,6 +43,8 @@ class Conversation:
     booked_slot: str | None = None
     hot: bool = False
     links: dict = field(default_factory=dict)  # record ids in the business's software, e.g. buildium_task_id
+    meeting_link: str | None = None  # the Meet link n8n got from Google Calendar
+    booked_at: str | None = None  # when /booked ran (ISO); decides which reminders still make sense
     messages: list[tuple[str, str, str]] = field(default_factory=list)  # (role, text, at ISO)
 
 
@@ -55,6 +57,10 @@ class Store:
         if "links" not in cols:  # added in Task 8; older databases get the column here
             self.db.execute("ALTER TABLE conversations ADD COLUMN links TEXT NOT NULL DEFAULT '{}'")
             self.db.commit()
+        for col in ("meeting_link", "booked_at"):  # added 15 Nov (Meet link and reminders)
+            if col not in cols:
+                self.db.execute(f"ALTER TABLE conversations ADD COLUMN {col} TEXT")
+                self.db.commit()
 
     def seen_message(self, channel: str, message_id: str) -> bool:
         """Records the message id. True if it had been recorded before (a duplicate delivery)."""
@@ -87,6 +93,7 @@ class Store:
             id=r["id"], business_id=r["business_id"], channel=r["channel"], sender=r["sender"],
             stage=r["stage"], lead=json.loads(r["lead"]), offered_slots=json.loads(r["offered_slots"]),
             booked_slot=r["booked_slot"], hot=bool(r["hot"]), links=json.loads(r["links"]),
+            meeting_link=r["meeting_link"], booked_at=r["booked_at"],
             messages=[(m["role"], m["text"], m["at"]) for m in msgs])
 
     def add_message(self, conversation_id: int, role: Literal["lead", "agent"], text: str,

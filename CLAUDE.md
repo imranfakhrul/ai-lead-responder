@@ -73,7 +73,7 @@ system instruction template, `str.format` placeholders filled by `decide.build_s
 - **Every failure of the Gemini call collapses into `DecisionError`** (network, empty candidates,
   blocked prompt, `finish_reason != "STOP"`, schema mismatch) and becomes a holding reply plus an
   owner alert. The first reply must leave n8n within 60 seconds even then.
-- **`Store.update_conversation` whitelists five fields**; anything else raises, so a typo cannot
+- **`Store.update_conversation` whitelists seven fields**; anything else raises, so a typo cannot
   silently write nothing.
 - A conversation is keyed by **business + channel + sender**, and a new one starts after 7 days of
   silence (`NEW_CONVERSATION_AFTER`). One server runs several businesses.
