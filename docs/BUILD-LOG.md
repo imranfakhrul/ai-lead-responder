@@ -309,3 +309,21 @@ After that, Meta's app subscription shows the new tunnel address with `messages`
 **Second live run, 4:59 PM:** the fixed booking line came through ("This message is your confirmation."). But the model (3.1-flash-lite) wrote "someone will be in touch shortly to assist with your booking" right above the offered times, against prompt rule 3. Same answer as the made-up times on 13 Nov: a code check, not a stronger prompt. `promises_follow_up` (guard.py) catches "in touch", "reach out", "get back to you", "contact you", "follow up", "call you back"; when times are being offered, such a reply is replaced by the fixed lead-in and the run log says so. 65 tests pass.
 
 **Gap seen:** a lead who is already booked and writes again gets no reminder of the booking.
+
+## Meet link and booking reminders (15 Nov 2026)
+
+Plan: `docs/plans/2026-11-15-meet-link-and-reminders.md`. His request: a booked lead had no link and no reminder. His decision: no WhatsApp templates, so WhatsApp reminders only inside Meta's 24-hour window.
+
+**What exists:**
+- **Confirmation after the event, with the Meet link.** Harbor Point events are created with a Meet (`conferenceDataVersion=1`); `POST /booked` gets `meet_link` and `event_id`, stores them with `booked_at`, and returns the confirmation n8n sends ("Join by video: …"). Code writes it, never the AI. Maple Street (in-person showings, `video_meeting` false) gets no link.
+- **Reminders.** `GET /reminders/due` (brain/reminders.py) decides; one n8n workflow per business polls every 15 minutes, checks the calendar event, then sends: email for form leads (24 h and 1 h before; Reply-To is the owner), WhatsApp plain text only while the window is open (24 h and 1 h when they fit, otherwise one "window" reminder just before it shuts). Late bookings skip reminders that would land right after the confirmation; nothing goes out once the meeting has started; sent marks are per booked time.
+- **Moved or cancelled in Google Calendar:** the reminder workflow tells the brain (`POST /conversations/{id}/booking`) and sends nothing; the next poll uses the new time, a cancelled booking gets none.
+- **A failed send** (a bad address) emails the owner and is not marked; the rest of the batch still goes out and is marked.
+- **A booked lead who writes again** gets "You're booked for …" (only while it is ahead) and the owner is alerted; they are never booked twice from the old list. An offered time that has passed is never booked (seen: a 13 Nov conversation booked a Fri 13 Nov time on 15 Nov).
+- **`stack.sh up` points Meta at the new tunnel itself** (`stack.sh callback` does it alone): n8n does not re-register its WhatsApp trigger on a normal start, it trusts its stored webhooks.
+
+**Checked live (test mode, 15 Nov):** Meet link in a booking confirmation; WhatsApp reminder on his phone (execution 146) and an email reminder (147); one poll with a normal reminder (sent, marked), a moved booking (corrected, not sent) and a bad address (owner told, not marked), execution 161. 92 tests.
+
+**Reviewed** by a fresh reviewer: 4 important findings fixed (above); minors listed in the session report, not done: string MAX over ISO times in `last_inbound_at`, spam overwriting a booked stage, "in 1 minutes" wording, a late 24 h reminder after downtime, naive `now` param, stored agent message without the link, Meet requestId on a same-slot re-book, `stack.sh` exit if the node-id lookup fails, `/reminders/sent` accepting any kind.
+
+**Left from testing:** test consults and showings in both demo calendars on Mon 16 Nov (and Fri 13 Nov ones from the replays); test conversations in the brain database.
