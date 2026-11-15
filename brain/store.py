@@ -25,6 +25,9 @@ CREATE TABLE IF NOT EXISTS messages (
     text TEXT NOT NULL, at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS runs (
     id INTEGER PRIMARY KEY, conversation_id INTEGER);
+CREATE TABLE IF NOT EXISTS reminders_sent (
+    conversation_id INTEGER NOT NULL, kind TEXT NOT NULL, slot TEXT NOT NULL, sent_at TEXT NOT NULL,
+    PRIMARY KEY (conversation_id, kind, slot));
 CREATE TABLE IF NOT EXISTS steps (
     id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL, name TEXT NOT NULL, detail TEXT NOT NULL,
     ms INTEGER NOT NULL, ok INTEGER NOT NULL);
@@ -95,6 +98,28 @@ class Store:
             booked_slot=r["booked_slot"], hot=bool(r["hot"]), links=json.loads(r["links"]),
             meeting_link=r["meeting_link"], booked_at=r["booked_at"],
             messages=[(m["role"], m["text"], m["at"]) for m in msgs])
+
+    def booked_conversations(self, business_id: str) -> list[Conversation]:
+        rows = self.db.execute("SELECT id FROM conversations WHERE business_id=? AND stage='booked'",
+                               (business_id,)).fetchall()
+        return [self.get_conversation(r["id"]) for r in rows]
+
+    def last_inbound_at(self, conversation_id: int) -> datetime | None:
+        """When the lead last wrote. WhatsApp allows free text for 24 hours after this."""
+        r = self.db.execute("SELECT MAX(at) AS at FROM messages WHERE conversation_id=? AND role='lead'",
+                            (conversation_id,)).fetchone()
+        return datetime.fromisoformat(r["at"]) if r["at"] else None
+
+    def mark_reminder_sent(self, conversation_id: int, kind: str, slot: str, at: datetime) -> None:
+        self.db.execute("INSERT OR IGNORE INTO reminders_sent (conversation_id, kind, slot, sent_at) VALUES (?, ?, ?, ?)",
+                        (conversation_id, kind, slot, at.isoformat()))
+        self.db.commit()
+
+    def reminders_sent(self, conversation_id: int, slot: str) -> dict[str, datetime]:
+        """kind -> when it was sent, for this booked time."""
+        rows = self.db.execute("SELECT kind, sent_at FROM reminders_sent WHERE conversation_id=? AND slot=?",
+                               (conversation_id, slot)).fetchall()
+        return {r["kind"]: datetime.fromisoformat(r["sent_at"]) for r in rows}
 
     def add_message(self, conversation_id: int, role: Literal["lead", "agent"], text: str,
                     at: datetime) -> None:

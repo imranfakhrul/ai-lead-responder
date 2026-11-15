@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from brain.business import Business, load_all
 from brain.decide import Decider
 from brain.flow import Inbound, Outbound, UnknownBusiness, confirmation_text, handle_inbound
+from brain.reminders import Reminder, due_reminders
 from brain.store import Store
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -30,6 +31,12 @@ class Booked(BaseModel):
     run_id: int | None = None  # when given, the run log gets "Adds it to Google Calendar"
     ms: int = 0
     meet_link: str | None = None  # Google Calendar's hangoutLink, when the event has a Meet
+
+
+class ReminderSent(BaseModel):
+    conversation_id: int
+    kind: str
+    slot: str
 
 
 def create_app(store: Store, decider: Decider, businesses: dict[str, Business]) -> FastAPI:
@@ -66,6 +73,18 @@ def create_app(store: Store, decider: Decider, businesses: dict[str, Business]) 
             store.add_step(b.run_id, "Adds it to Google Calendar", f"event {b.event_id}", ms, True)
         # Written here, after the event exists, so it can carry the Meet link. n8n sends this text.
         return {"ok": True, "reply_text": confirmation_text(business, datetime.fromisoformat(b.slot), link)}
+
+    @app.get("/reminders/due")
+    def reminders_due(business_id: str, now: datetime | None = None) -> list[Reminder]:
+        """n8n polls this every 15 minutes. `now` is for tests and manual checks only."""
+        if business_id not in businesses:
+            raise HTTPException(status_code=404, detail="unknown business")
+        return due_reminders(store, businesses, business_id, now or datetime.now(timezone.utc))
+
+    @app.post("/reminders/sent")
+    def reminders_sent(r: ReminderSent) -> dict:
+        store.mark_reminder_sent(r.conversation_id, r.kind, r.slot, datetime.now(timezone.utc))
+        return {"ok": True}
 
     @app.post("/conversations/{conversation_id}/links")
     def links(conversation_id: int, links: dict[str, str], run_id: int | None = None,
