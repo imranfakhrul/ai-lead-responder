@@ -129,8 +129,10 @@ def handle_inbound(inbound: Inbound, store: Store, decider: Decider,
     # Already booked: remind them of the time and let a person handle anything else (a change,
     # a question). Never book again from the old list: that would double-book (15 Nov).
     if conv.stage == "booked" and conv.booked_slot:
-        when = format_slot(datetime.fromisoformat(conv.booked_slot), business)
-        return finish("reply", f"{reply}\nYou're booked for {when}.", hot=hot, alert=True, summary=d.summary)
+        slot = datetime.fromisoformat(conv.booked_slot)
+        if slot > now:  # after the meeting, "you're booked" would be false
+            reply = f"{reply}\nYou're booked for {format_slot(slot, business)}."
+        return finish("reply", reply, hot=hot, alert=True, summary=d.summary)
 
     # The lead picked one of the times already offered
     if d.intent == "slot_choice" and d.chosen_slot is not None and 0 <= d.chosen_slot < len(conv.offered_slots):

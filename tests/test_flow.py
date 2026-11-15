@@ -320,3 +320,14 @@ def test_booked_lead_picking_a_number_again_is_not_booked_twice(store):
     out = _booked_then(store, d, "2")
     assert out.action == "reply" and out.alert_owner is True
     assert "You're booked for Wed 11 Nov, 12:30 PM (New York time)." in out.reply_text
+
+
+def test_lead_writing_after_the_meeting_is_not_told_it_is_still_booked(store):
+    # Final review, 15 Nov: "You're booked for <yesterday>" would be false, written by code.
+    out = _offer_then_pick(store)
+    store.update_conversation(out.conversation_id, stage="booked", booked_slot=out.slot_to_book.isoformat())
+    d = decision(intent="question", missing=[], reply="The team will help with that.")
+    later = handle_inbound(msg(text="Can I book a follow-up?", mid="m3"), store, FakeDecider(d), BUSINESSES,
+                           NOW + timedelta(days=2))
+    assert "You're booked for" not in later.reply_text
+    assert later.alert_owner is True
