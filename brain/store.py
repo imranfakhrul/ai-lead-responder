@@ -7,9 +7,9 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Literal
 
-Stage = Literal["new", "qualifying", "slots_offered", "booked", "spam"]
+Stage = Literal["new", "qualifying", "slots_offered", "booked", "cancelled", "spam"]
 NEW_CONVERSATION_AFTER = timedelta(days=7)
-_UPDATABLE = {"stage", "lead", "offered_slots", "booked_slot", "hot", "meeting_link", "booked_at"}
+_UPDATABLE = {"stage", "lead", "offered_slots", "booked_slot", "hot", "meeting_link", "booked_at", "event_id"}
 _JSON_FIELDS = {"lead", "offered_slots"}
 
 _SCHEMA = """
@@ -48,6 +48,7 @@ class Conversation:
     links: dict = field(default_factory=dict)  # record ids in the business's software, e.g. buildium_task_id
     meeting_link: str | None = None  # the Meet link n8n got from Google Calendar
     booked_at: str | None = None  # when /booked ran (ISO); decides which reminders still make sense
+    event_id: str | None = None  # the Google Calendar event; reminders check it was not moved or cancelled
     messages: list[tuple[str, str, str]] = field(default_factory=list)  # (role, text, at ISO)
 
 
@@ -60,7 +61,7 @@ class Store:
         if "links" not in cols:  # added in Task 8; older databases get the column here
             self.db.execute("ALTER TABLE conversations ADD COLUMN links TEXT NOT NULL DEFAULT '{}'")
             self.db.commit()
-        for col in ("meeting_link", "booked_at"):  # added 15 Nov (Meet link and reminders)
+        for col in ("meeting_link", "booked_at", "event_id"):  # added 15 Nov (Meet link and reminders)
             if col not in cols:
                 self.db.execute(f"ALTER TABLE conversations ADD COLUMN {col} TEXT")
                 self.db.commit()
@@ -96,7 +97,7 @@ class Store:
             id=r["id"], business_id=r["business_id"], channel=r["channel"], sender=r["sender"],
             stage=r["stage"], lead=json.loads(r["lead"]), offered_slots=json.loads(r["offered_slots"]),
             booked_slot=r["booked_slot"], hot=bool(r["hot"]), links=json.loads(r["links"]),
-            meeting_link=r["meeting_link"], booked_at=r["booked_at"],
+            meeting_link=r["meeting_link"], booked_at=r["booked_at"], event_id=r["event_id"],
             messages=[(m["role"], m["text"], m["at"]) for m in msgs])
 
     def booked_conversations(self, business_id: str) -> list[Conversation]:

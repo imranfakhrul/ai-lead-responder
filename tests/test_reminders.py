@@ -141,3 +141,40 @@ def test_api_due_and_sent(tmp_path):
     assert r["conversation_id"] == cid and r["kind"] == "24h"
     assert client.post("/reminders/sent", json={"conversation_id": cid, "kind": "24h", "slot": r["slot"]}).json() == {"ok": True}
     assert client.get("/reminders/due", params={"business_id": "harbor-point-law", "now": now}).json() == []
+
+
+# --- moved or cancelled in Google Calendar (final review, 15 Nov) ---
+
+def test_reminder_carries_the_calendar_event_id(store):
+    cid = booked(store)
+    store.update_conversation(cid, event_id="evt-123")
+    [r] = due(store, S - timedelta(hours=23))
+    assert r.event_id == "evt-123"
+
+
+def test_api_booked_stores_event_id(tmp_path):
+    store = Store(tmp_path / "t.db")
+    client = TestClient(create_app(store, None, BUSINESSES))
+    cid = booked(store)
+    client.post("/booked", json={"conversation_id": cid, "slot": S.isoformat(), "event_id": "evt-9"})
+    assert store.get_conversation(cid).event_id == "evt-9"
+
+
+def test_api_booking_moved_reminds_for_new_time(tmp_path):
+    store = Store(tmp_path / "t.db")
+    client = TestClient(create_app(store, None, BUSINESSES))
+    cid = booked(store)
+    s2 = S + timedelta(hours=2)
+    assert client.post(f"/conversations/{cid}/booking", json={"slot": s2.isoformat()}).json() == {"ok": True}
+    store.add_message(cid, "lead", "Thanks", s2 - timedelta(hours=3))  # keeps the WhatsApp window open
+    [r] = due_reminders(store, BUSINESSES, "harbor-point-law", s2 - timedelta(minutes=50))
+    assert r.kind == "1h" and r.slot == s2.isoformat()
+
+
+def test_api_booking_cancelled_stops_reminders(tmp_path):
+    store = Store(tmp_path / "t.db")
+    client = TestClient(create_app(store, None, BUSINESSES))
+    cid = booked(store)
+    client.post(f"/conversations/{cid}/booking", json={"cancelled": True})
+    assert store.get_conversation(cid).stage == "cancelled"
+    assert due_reminders(store, BUSINESSES, "harbor-point-law", S - timedelta(hours=23)) == []

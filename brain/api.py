@@ -33,6 +33,11 @@ class Booked(BaseModel):
     meet_link: str | None = None  # Google Calendar's hangoutLink, when the event has a Meet
 
 
+class BookingChange(BaseModel):
+    slot: str | None = None  # the event's new start, when someone moved it in Google Calendar
+    cancelled: bool = False
+
+
 class ReminderSent(BaseModel):
     conversation_id: int
     kind: str
@@ -66,6 +71,7 @@ def create_app(store: Store, decider: Decider, businesses: dict[str, Business]) 
         business = businesses[conv.business_id]
         link = b.meet_link if business.video_meeting else None
         store.update_conversation(b.conversation_id, stage="booked", booked_slot=b.slot, meeting_link=link,
+                                  event_id=b.event_id or None,
                                   booked_at=datetime.now(timezone.utc).isoformat())
         if b.run_id is not None:
             started = answered_at.pop(b.run_id, None)
@@ -80,6 +86,19 @@ def create_app(store: Store, decider: Decider, businesses: dict[str, Business]) 
         if business_id not in businesses:
             raise HTTPException(status_code=404, detail="unknown business")
         return due_reminders(store, businesses, business_id, now or datetime.now(timezone.utc))
+
+    @app.post("/conversations/{conversation_id}/booking")
+    def booking_changed(conversation_id: int, c: BookingChange) -> dict:
+        """n8n found the calendar event moved or cancelled; reminders follow the calendar, not the old time."""
+        try:
+            store.get_conversation(conversation_id)
+        except KeyError:
+            raise HTTPException(status_code=404, detail="unknown conversation")
+        if c.cancelled:
+            store.update_conversation(conversation_id, stage="cancelled")
+        elif c.slot:
+            store.update_conversation(conversation_id, booked_slot=c.slot)
+        return {"ok": True}
 
     @app.post("/reminders/sent")
     def reminders_sent(r: ReminderSent) -> dict:

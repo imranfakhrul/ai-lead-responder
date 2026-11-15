@@ -30,6 +30,7 @@ class Reminder(BaseModel):
     booking_word: str
     link: str | None
     text: str
+    event_id: str | None = None  # n8n checks the event before sending
 
 
 def _address(conv: Conversation) -> str | None:
@@ -90,5 +91,5 @@ def due_reminders(store: Store, businesses: dict[str, Business], business_id: st
         lines.append("If you need to change it, reply to this message.")
         out.append(Reminder(conversation_id=conv.id, kind=kind, slot=conv.booked_slot, channel=conv.channel, to=to,
                             when_text=when, business_name=business.name, booking_word=word,
-                            link=conv.meeting_link, text="\n".join(lines)))
+                            link=conv.meeting_link, text="\n".join(lines), event_id=conv.event_id))
     return out
