@@ -330,3 +330,11 @@ Plan: `docs/plans/2026-11-15-meet-link-and-reminders.md`. His request: a booked 
 
 **Owner email on every booking (15 Nov, his request).** He asked how the lawyer finds the meeting: the Meet link lives on the calendar event (checked: "Join with Google Meet" on the 9:30 PM Dhaka event, same link the lead got), but only in the demo calendar of the agency account. Now `/booked` also returns `owner_email` (code-written): "New consult booked: <name>, <time>" with the time, "Join by video", a "Calendar" link (the event's htmlLink), "Urgent" when hot, phone, email, every intake fact and the channel. n8n sends it on every booking in both workflows; the separate urgent alert skips bookings so the owner gets one email, not two. Checked in test mode: n8n execution 175. 94 tests.
 For a real firm: book into the attorney's own Google calendar (setup, not code), so consults also show in their calendar notifications and Meet home.
+
+**One owner email per lead (15 Nov, his decision).** He saw three "Urgent lead" emails for one WhatsApp conversation (one per message) and said owners would be irritated. Now:
+- **Booked** → the booking email only.
+- **Quiet for an hour without booking** → one "Lead did not book: <name>" email with contact facts, intake answers and the end of the conversation (`GET /followups/due`, `POST /followups/sent`; n8n workflow "<business> — leads who did not book", every 15 minutes).
+- **Immediate alert** only when code promised the lead a person: AI down ("we'll get back to you within the hour"), no free times, a booked lead writing again. That counts as the lead's one email (`owner_emailed_at`), so no follow-up after it.
+- A hot lead is no longer emailed per message; "Urgent" is a line in its one email.
+- Adding the column marks every older conversation as handled, so the deploy sent no flood of follow-ups (checked: 0 due right after).
+Checked live (test mode): a lead backdated an hour got its one follow-up email and was marked at 13:00:55 UTC. 105 tests.
