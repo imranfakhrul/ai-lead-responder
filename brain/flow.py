@@ -15,6 +15,7 @@ from brain.store import Store
 HOLDING_ERROR = "Thanks for your message — we'll get back to you within the hour."
 NO_SLOTS = "The team will contact you shortly with times that work."
 SLOT_TAKEN = "That time was just taken — here are the next three."
+SLOT_GONE = "That time is no longer available — here are the next three."
 # Used instead of the AI's text when that text names its own times: only the
 # calendar may offer times (seen live on 13 Nov 2026).
 OFFER_LEAD_IN = "Thanks, that's everything the team needs before a call."
@@ -131,15 +132,16 @@ def handle_inbound(inbound: Inbound, store: Store, decider: Decider,
         with log.step(run, f"Books the {booking_word}", format_slot(chosen, business)):
             end = chosen + timedelta(minutes=business.slot_minutes)
             taken = any(overlaps((chosen, end), b) for b in inbound.busy)
-        if not taken:
-            # Nothing else is sent after this (no invite, no email), so promise nothing more.
-            text = confirmation_text(business, chosen)
-            return finish("book", text, hot=hot, summary=d.summary, slot=chosen)
+            # Offered times go stale: a conversation lives 7 days (seen 15 Nov: a past time got booked).
+            gone = chosen < now + timedelta(hours=business.min_notice_hours)
+        if not taken and not gone:
+            return finish("book", confirmation_text(business, chosen), hot=hot, summary=d.summary, slot=chosen)
         slots = free_slots(business, inbound.busy, now)
         store.update_conversation(conv.id, offered_slots=[s.isoformat() for s in slots], stage="slots_offered")
         if not slots:
             return finish("reply", NO_SLOTS, hot=hot, alert=True, summary=d.summary)
-        return finish("offer_slots", f"{SLOT_TAKEN}\n{_slot_list(slots, business)}", hot=hot, summary=d.summary)
+        lead_in = SLOT_GONE if gone else SLOT_TAKEN
+        return finish("offer_slots", f"{lead_in}\n{_slot_list(slots, business)}", hot=hot, summary=d.summary)
 
     # Everything needed is known and no times are out yet
     if not d.missing and conv.stage not in ("slots_offered", "booked"):

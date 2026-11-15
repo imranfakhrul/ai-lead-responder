@@ -84,11 +84,19 @@ def test_all_fields_known_offers_three_slots(store):
     assert len(store.get_conversation(out.conversation_id).offered_slots) == 3
 
 
-def _offer_then_pick(store, busy_at_pick=()):
+def _offer_then_pick(store, busy_at_pick=(), pick_after=timedelta(minutes=2)):
     handle_inbound(msg(), store, FakeDecider(decision(missing=[], reply="Thank you.")), BUSINESSES, NOW)
     pick = decision(intent="slot_choice", missing=[], chosen_slot=0, reply="Great.")
     return handle_inbound(msg(text="the first one", mid="m2", busy=busy_at_pick), store,
-                          FakeDecider(pick), BUSINESSES, NOW + timedelta(minutes=2))
+                          FakeDecider(pick), BUSINESSES, NOW + pick_after)
+
+
+def test_offered_time_that_has_passed_is_not_booked(store):
+    # Seen 15 Nov: a conversation from 13 Nov, reused within 7 days, booked its old Fri 13 Nov time.
+    out = _offer_then_pick(store, pick_after=timedelta(days=3))
+    assert out.action == "offer_slots"
+    assert out.reply_text.startswith("That time is no longer available")
+    assert "Wed 11 Nov" not in out.reply_text
 
 
 def test_chosen_slot_books(store):
