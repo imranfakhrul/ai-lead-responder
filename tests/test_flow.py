@@ -331,3 +331,33 @@ def test_lead_writing_after_the_meeting_is_not_told_it_is_still_booked(store):
                            NOW + timedelta(days=2))
     assert "You're booked for" not in later.reply_text
     assert later.alert_owner is True
+
+
+# --- the owner hears about every booking (15 Nov) ---
+
+def test_api_booked_returns_owner_email_with_link_and_event(tmp_path):
+    store = Store(tmp_path / "t.db")
+    client = TestClient(create_app(store, FakeDecider(decision()), BUSINESSES))
+    cid = client.post("/inbound", json=msg().model_dump(mode="json")).json()["conversation_id"]
+    store.update_conversation(cid, lead={"name": "Ana Reyes", "phone": "+15551230000", "country": "India"},
+                              hot=True)
+    r = client.post("/booked", json={"conversation_id": cid, "slot": "2026-11-16T11:00:00-05:00",
+                                     "meet_link": "https://meet.google.com/abc-defg-hij",
+                                     "event_link": "https://www.google.com/calendar/event?eid=abc"}).json()
+    mail = r["owner_email"]
+    assert mail["subject"] == "New consult booked: Ana Reyes, Mon 16 Nov, 11:00 AM (New York time)"
+    body = mail["body"]
+    assert "Join by video: https://meet.google.com/abc-defg-hij" in body
+    assert "Calendar: https://www.google.com/calendar/event?eid=abc" in body
+    assert "Phone: +15551230000" in body and "Country: India" in body
+    assert "Urgent" in body
+
+
+def test_owner_email_for_a_showing_has_no_video_line(tmp_path):
+    store = Store(tmp_path / "t.db")
+    client = TestClient(create_app(store, FakeDecider(decision()), BUSINESSES))
+    cid = client.post("/inbound", json=msg(business="maple-street-pm").model_dump(mode="json")).json()["conversation_id"]
+    r = client.post("/booked", json={"conversation_id": cid, "slot": "2026-11-16T11:00:00-05:00",
+                                     "meet_link": "https://meet.google.com/x"}).json()
+    assert r["owner_email"]["subject"].startswith("New showing booked: ")
+    assert "Join by video" not in r["owner_email"]["body"]

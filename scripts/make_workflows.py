@@ -187,8 +187,19 @@ MEET = (", conferenceData: { createRequest: { requestId: $json.conversation_id +
 
 MARK_BOOKED_BODY = ("={{ JSON.stringify({ conversation_id: $('Ask the AI').first().json.conversation_id,"
                     " slot: $('Ask the AI').first().json.slot_to_book, event_id: $json.id,"
-                    " run_id: $('Ask the AI').first().json.run_id, meet_link: $json.hangoutLink || null }) }}")
+                    " run_id: $('Ask the AI').first().json.run_id, meet_link: $json.hangoutLink || null,"
+                    " event_link: $json.htmlLink || null }) }}")
 # the brain times this step and writes the confirmation, with the Meet link when there is one
+
+# A booking has its own owner email (time, Meet link, calendar link), so the urgent alert skips it.
+URGENT = "={{ $('Ask the AI').first().json.alert_owner && $('Ask the AI').first().json.action !== 'book' }}"
+BOOKED = "$('Mark as booked').first().json.owner_email"
+
+
+def booking_email(pos):
+    return gmail("Tell the owner it's booked", "={{ $env.OWNER_ALERT_EMAIL }}", "={{ " + BOOKED + ".subject }}",
+                 "={{ " + BOOKED + ".body }}", pos)
+
 
 # What the lead is sent: after a booking, the confirmation /booked wrote; otherwise the AI step's reply.
 SENT_TEXT = ("($('Mark as booked').isExecuted ? $('Mark as booked').first().json.reply_text"
@@ -257,6 +268,7 @@ hp_nodes = [
          "=https://www.googleapis.com/calendar/v3/calendars/{{ encodeURIComponent($env.CALENDAR_HARBOR_POINT) }}/events?conferenceDataVersion=1",
          (1540, 140), body=EVENT_BODY % ("consult", MEET), cred="googleCalendarOAuth2Api"),
     http("Mark as booked", "POST", "={{ $env.BRAIN_URL }}/booked", (1760, 140), body=MARK_BOOKED_BODY),
+    booking_email((1980, 640)),
     # Website: always answer the browser. WhatsApp: send only when there is something to say (a duplicate has none).
     switch("Reply where?", [
         ("Website", "={{ !$('Read WhatsApp').isExecuted }}"),
@@ -267,7 +279,7 @@ hp_nodes = [
                   "={{ " + SENT_TEXT + " }}", (2200, 400)),
     if_("New message?", "={{ $('Ask the AI').first().json.action }}", "notEquals", "ignore", (2420, 280)),
     code("Log lead in Clio", HP_CLIO, (2640, 200)),
-    if_("Urgent?", "={{ $('Ask the AI').first().json.alert_owner }}", "true", None, (2860, 200)),
+    if_("Urgent?", URGENT, "true", None, (2860, 200)),
     owner_email((3080, 120), HP_NAME),
 ]
 hp_conn = wire(
@@ -277,7 +289,7 @@ hp_conn = wire(
     ("Typed message?", "Check free times", 0), ("Typed message?", "Ask them to type it", 1),
     ("Check free times", "Prepare for the AI"), ("Prepare for the AI", "Ask the AI"), ("Ask the AI", "Book consult?"),
     ("Book consult?", "Add to calendar", 0), ("Book consult?", "Reply where?", 1),
-    ("Add to calendar", "Mark as booked"), ("Mark as booked", "Reply where?"),
+    ("Add to calendar", "Mark as booked"), ("Mark as booked", "Reply where?"), ("Mark as booked", "Tell the owner it's booked"),
     ("Reply where?", "Reply on the website", 0), ("Reply where?", "Reply on WhatsApp", 1),
     ("Reply on the website", "New message?"), ("Reply on WhatsApp", "New message?"),
     ("New message?", "Log lead in Clio", 0),
@@ -349,6 +361,7 @@ ms_nodes = [
          "=https://www.googleapis.com/calendar/v3/calendars/{{ encodeURIComponent($env.CALENDAR_MAPLE_STREET) }}/events",
          (1760, 140), body=EVENT_BODY % ("showing", ""), cred="googleCalendarOAuth2Api"),
     http("Mark as booked", "POST", "={{ $env.BRAIN_URL }}/booked", (1980, 140), body=MARK_BOOKED_BODY),
+    booking_email((2200, 640)),
     respond("Reply on the website", REPLY_BODY, (2200, 280)),
     if_("New message?", "={{ $('Ask the AI').first().json.action }}", "notEquals", "ignore", (2420, 280)),
     code("Plan the Buildium update", MS_BUILDIUM_PLAN, (2640, 200)),
@@ -361,7 +374,7 @@ ms_nodes = [
          (3300, 300), body="={{ JSON.stringify($json.update) }}", headers=BUILDIUM_H),
     save_link("Note it", "$('Plan the Buildium update').first().json.taskId", "Adds the showing to Buildium", (3520, 300)),
     code("Buildium done", "return [{ json: $('Ask the AI').first().json }];", (3740, 200), executeOnce=True),
-    if_("Urgent?", "={{ $('Ask the AI').first().json.alert_owner }}", "true", None, (3960, 200)),
+    if_("Urgent?", URGENT, "true", None, (3960, 200)),
     owner_email((4180, 120), MS_NAME),
 ]
 ms_conn = wire(
@@ -370,7 +383,7 @@ ms_conn = wire(
     ("Check free times", "Get live listings"), ("Get live listings", "Prepare for the AI"),
     ("Prepare for the AI", "Ask the AI"), ("Ask the AI", "Book showing?"),
     ("Book showing?", "Add to calendar", 0), ("Book showing?", "Reply on the website", 1),
-    ("Add to calendar", "Mark as booked"), ("Mark as booked", "Reply on the website"),
+    ("Add to calendar", "Mark as booked"), ("Mark as booked", "Reply on the website"), ("Mark as booked", "Tell the owner it's booked"),
     ("Reply on the website", "New message?"), ("New message?", "Plan the Buildium update", 0),
     ("Plan the Buildium update", "New enquiry?"),
     ("New enquiry?", "Log enquiry in Buildium", 0), ("New enquiry?", "Showing booked?", 1),

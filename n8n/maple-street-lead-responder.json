@@ -257,7 +257,34 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ conversation_id: $('Ask the AI').first().json.conversation_id, slot: $('Ask the AI').first().json.slot_to_book, event_id: $json.id, run_id: $('Ask the AI').first().json.run_id, meet_link: $json.hangoutLink || null }) }}"
+        "jsonBody": "={{ JSON.stringify({ conversation_id: $('Ask the AI').first().json.conversation_id, slot: $('Ask the AI').first().json.slot_to_book, event_id: $json.id, run_id: $('Ask the AI').first().json.run_id, meet_link: $json.hangoutLink || null, event_link: $json.htmlLink || null }) }}"
+      }
+    },
+    {
+      "id": "e9cc046b-6c93-5f68-b798-b257661ab19b",
+      "name": "Tell the owner it's booked",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        2200,
+        640
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $env.OWNER_ALERT_EMAIL }}",
+        "subject": "={{ $('Mark as booked').first().json.owner_email.subject }}",
+        "emailType": "text",
+        "message": "={{ $('Mark as booked').first().json.owner_email.body }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "",
+          "name": "Gmail account"
+        }
       }
     },
     {
@@ -564,7 +591,7 @@
           "conditions": [
             {
               "id": "c408e466-4303-5e35-a795-320c4c99d25a",
-              "leftValue": "={{ $('Ask the AI').first().json.alert_owner }}",
+              "leftValue": "={{ $('Ask the AI').first().json.alert_owner && $('Ask the AI').first().json.action !== 'book' }}",
               "operator": {
                 "type": "boolean",
                 "operation": "true",
@@ -725,6 +752,11 @@
         [
           {
             "node": "Reply on the website",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Tell the owner it's booked",
             "type": "main",
             "index": 0
           }
