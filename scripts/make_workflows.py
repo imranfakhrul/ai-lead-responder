@@ -174,14 +174,22 @@ const busy = (cal.busy || []).map(b => [b.start, b.end]);
 EVENT_BODY = ("={{ JSON.stringify({"
               " summary: ($json.lead.name || 'New lead') + ' — %s',"
               " description: [$json.summary, 'Email: ' + ($json.lead.email || '-'), 'Phone: ' + ($json.lead.phone || '-')].join('\\n'),"
-              " start: { dateTime: $json.slot_to_book }, end: { dateTime: $json.slot_end } }) }}")
+              " start: { dateTime: $json.slot_to_book }, end: { dateTime: $json.slot_end }%s }) }}")
+# Harbor Point consults are by video: Google adds a Meet link (needs ?conferenceDataVersion=1 on the URL).
+MEET = (", conferenceData: { createRequest: { requestId: $json.conversation_id + '-' + $json.slot_to_book,"
+        " conferenceSolutionKey: { type: 'hangoutsMeet' } } }")
 
 MARK_BOOKED_BODY = ("={{ JSON.stringify({ conversation_id: $('Ask the AI').first().json.conversation_id,"
                     " slot: $('Ask the AI').first().json.slot_to_book, event_id: $json.id,"
-                    " run_id: $('Ask the AI').first().json.run_id }) }}")  # the brain times this step
+                    " run_id: $('Ask the AI').first().json.run_id, meet_link: $json.hangoutLink || null }) }}")
+# the brain times this step and writes the confirmation, with the Meet link when there is one
+
+# What the lead is sent: after a booking, the confirmation /booked wrote; otherwise the AI step's reply.
+SENT_TEXT = ("($('Mark as booked').isExecuted ? $('Mark as booked').first().json.reply_text"
+             " : $('Ask the AI').first().json.reply_text)")
 
 REPLY_BODY = ("={{ JSON.stringify({ ok: true, action: $('Ask the AI').first().json.action,"
-              " reply: $('Ask the AI').first().json.reply_text, run_id: $('Ask the AI').first().json.run_id }) }}")
+              " reply: " + SENT_TEXT + ", run_id: $('Ask the AI').first().json.run_id }) }}")
 
 
 def owner_email(pos, business_name):
@@ -190,7 +198,7 @@ def owner_email(pos, business_name):
                  "={{ (" + a + ".hot ? 'Urgent lead' : 'Lead needs a reply') + ' — " + business_name + "' }}",
                  "={{ [" + a + ".summary, '', 'Name: ' + (" + a + ".lead.name || '-'),"
                  " 'Email: ' + (" + a + ".lead.email || '-'), 'Phone: ' + (" + a + ".lead.phone || '-'),"
-                 " 'Last reply sent: ' + (" + a + ".reply_text || '-'),"
+                 " 'Last reply sent: ' + (" + SENT_TEXT + " || '-'),"
                  " 'Run log: http://localhost:8100/runs/' + " + a + ".run_id].join('\\n') }}", pos)
 
 
@@ -240,17 +248,17 @@ hp_nodes = [
          body="={{ JSON.stringify($json) }}", timeout=60000),
     if_("Book consult?", "={{ $json.action }}", "equals", "book", (1320, 280)),
     http("Add to calendar", "POST",
-         "=https://www.googleapis.com/calendar/v3/calendars/{{ encodeURIComponent($env.CALENDAR_HARBOR_POINT) }}/events",
-         (1540, 140), body=EVENT_BODY % "consult", cred="googleCalendarOAuth2Api"),
+         "=https://www.googleapis.com/calendar/v3/calendars/{{ encodeURIComponent($env.CALENDAR_HARBOR_POINT) }}/events?conferenceDataVersion=1",
+         (1540, 140), body=EVENT_BODY % ("consult", MEET), cred="googleCalendarOAuth2Api"),
     http("Mark as booked", "POST", "={{ $env.BRAIN_URL }}/booked", (1760, 140), body=MARK_BOOKED_BODY),
     # Website: always answer the browser. WhatsApp: send only when there is something to say (a duplicate has none).
     switch("Reply where?", [
         ("Website", "={{ !$('Read WhatsApp').isExecuted }}"),
-        ("WhatsApp", "={{ $('Read WhatsApp').isExecuted && !!$('Ask the AI').first().json.reply_text }}"),
+        ("WhatsApp", "={{ $('Read WhatsApp').isExecuted && !!" + SENT_TEXT + " }}"),
     ], (1980, 280)),
     respond("Reply on the website", REPLY_BODY, (2200, 180)),
     whatsapp_send("Reply on WhatsApp", "={{ $('Read WhatsApp').first().json.to }}",
-                  "={{ $('Ask the AI').first().json.reply_text }}", (2200, 400)),
+                  "={{ " + SENT_TEXT + " }}", (2200, 400)),
     if_("New message?", "={{ $('Ask the AI').first().json.action }}", "notEquals", "ignore", (2420, 280)),
     code("Log lead in Clio", HP_CLIO, (2640, 200)),
     if_("Urgent?", "={{ $('Ask the AI').first().json.alert_owner }}", "true", None, (2860, 200)),
@@ -333,7 +341,7 @@ ms_nodes = [
     if_("Book showing?", "={{ $json.action }}", "equals", "book", (1540, 280)),
     http("Add to calendar", "POST",
          "=https://www.googleapis.com/calendar/v3/calendars/{{ encodeURIComponent($env.CALENDAR_MAPLE_STREET) }}/events",
-         (1760, 140), body=EVENT_BODY % "showing", cred="googleCalendarOAuth2Api"),
+         (1760, 140), body=EVENT_BODY % ("showing", ""), cred="googleCalendarOAuth2Api"),
     http("Mark as booked", "POST", "={{ $env.BRAIN_URL }}/booked", (1980, 140), body=MARK_BOOKED_BODY),
     respond("Reply on the website", REPLY_BODY, (2200, 280)),
     if_("New message?", "={{ $('Ask the AI').first().json.action }}", "notEquals", "ignore", (2420, 280)),

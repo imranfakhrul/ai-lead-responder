@@ -288,7 +288,7 @@
       ],
       "parameters": {
         "method": "POST",
-        "url": "=https://www.googleapis.com/calendar/v3/calendars/{{ encodeURIComponent($env.CALENDAR_HARBOR_POINT) }}/events",
+        "url": "=https://www.googleapis.com/calendar/v3/calendars/{{ encodeURIComponent($env.CALENDAR_HARBOR_POINT) }}/events?conferenceDataVersion=1",
         "options": {
           "timeout": 30000
         },
@@ -296,7 +296,7 @@
         "nodeCredentialType": "googleCalendarOAuth2Api",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ summary: ($json.lead.name || 'New lead') + ' — consult', description: [$json.summary, 'Email: ' + ($json.lead.email || '-'), 'Phone: ' + ($json.lead.phone || '-')].join('\\n'), start: { dateTime: $json.slot_to_book }, end: { dateTime: $json.slot_end } }) }}"
+        "jsonBody": "={{ JSON.stringify({ summary: ($json.lead.name || 'New lead') + ' — consult', description: [$json.summary, 'Email: ' + ($json.lead.email || '-'), 'Phone: ' + ($json.lead.phone || '-')].join('\\n'), start: { dateTime: $json.slot_to_book }, end: { dateTime: $json.slot_end }, conferenceData: { createRequest: { requestId: $json.conversation_id + '-' + $json.slot_to_book, conferenceSolutionKey: { type: 'hangoutsMeet' } } } }) }}"
       },
       "credentials": {
         "googleCalendarOAuth2Api": {
@@ -322,7 +322,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ conversation_id: $('Ask the AI').first().json.conversation_id, slot: $('Ask the AI').first().json.slot_to_book, event_id: $json.id, run_id: $('Ask the AI').first().json.run_id }) }}"
+        "jsonBody": "={{ JSON.stringify({ conversation_id: $('Ask the AI').first().json.conversation_id, slot: $('Ask the AI').first().json.slot_to_book, event_id: $json.id, run_id: $('Ask the AI').first().json.run_id, meet_link: $json.hangoutLink || null }) }}"
       }
     },
     {
@@ -372,7 +372,7 @@
                 "conditions": [
                   {
                     "id": "39e85d9a-83c7-581c-bb5f-09a32ade03cd",
-                    "leftValue": "={{ $('Read WhatsApp').isExecuted && !!$('Ask the AI').first().json.reply_text }}",
+                    "leftValue": "={{ $('Read WhatsApp').isExecuted && !!($('Mark as booked').isExecuted ? $('Mark as booked').first().json.reply_text : $('Ask the AI').first().json.reply_text) }}",
                     "operator": {
                       "type": "boolean",
                       "operation": "true",
@@ -402,7 +402,7 @@
       ],
       "parameters": {
         "respondWith": "json",
-        "responseBody": "={{ JSON.stringify({ ok: true, action: $('Ask the AI').first().json.action, reply: $('Ask the AI').first().json.reply_text, run_id: $('Ask the AI').first().json.run_id }) }}",
+        "responseBody": "={{ JSON.stringify({ ok: true, action: $('Ask the AI').first().json.action, reply: ($('Mark as booked').isExecuted ? $('Mark as booked').first().json.reply_text : $('Ask the AI').first().json.reply_text), run_id: $('Ask the AI').first().json.run_id }) }}",
         "options": {}
       }
     },
@@ -421,7 +421,7 @@
         "phoneNumberId": "={{ $('Read WhatsApp').first().json.phone_number_id }}",
         "recipientPhoneNumber": "={{ $('Read WhatsApp').first().json.to }}",
         "messageType": "text",
-        "textBody": "={{ $('Ask the AI').first().json.reply_text }}",
+        "textBody": "={{ ($('Mark as booked').isExecuted ? $('Mark as booked').first().json.reply_text : $('Ask the AI').first().json.reply_text) }}",
         "additionalFields": {}
       },
       "credentials": {
@@ -527,7 +527,7 @@
         "sendTo": "={{ $env.OWNER_ALERT_EMAIL }}",
         "subject": "={{ ($('Ask the AI').first().json.hot ? 'Urgent lead' : 'Lead needs a reply') + ' — Harbor Point Immigration Law' }}",
         "emailType": "text",
-        "message": "={{ [$('Ask the AI').first().json.summary, '', 'Name: ' + ($('Ask the AI').first().json.lead.name || '-'), 'Email: ' + ($('Ask the AI').first().json.lead.email || '-'), 'Phone: ' + ($('Ask the AI').first().json.lead.phone || '-'), 'Last reply sent: ' + ($('Ask the AI').first().json.reply_text || '-'), 'Run log: http://localhost:8100/runs/' + $('Ask the AI').first().json.run_id].join('\\n') }}",
+        "message": "={{ [$('Ask the AI').first().json.summary, '', 'Name: ' + ($('Ask the AI').first().json.lead.name || '-'), 'Email: ' + ($('Ask the AI').first().json.lead.email || '-'), 'Phone: ' + ($('Ask the AI').first().json.lead.phone || '-'), 'Last reply sent: ' + (($('Mark as booked').isExecuted ? $('Mark as booked').first().json.reply_text : $('Ask the AI').first().json.reply_text) || '-'), 'Run log: http://localhost:8100/runs/' + $('Ask the AI').first().json.run_id].join('\\n') }}",
         "options": {
           "appendAttribution": false
         }

@@ -257,7 +257,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ conversation_id: $('Ask the AI').first().json.conversation_id, slot: $('Ask the AI').first().json.slot_to_book, event_id: $json.id, run_id: $('Ask the AI').first().json.run_id }) }}"
+        "jsonBody": "={{ JSON.stringify({ conversation_id: $('Ask the AI').first().json.conversation_id, slot: $('Ask the AI').first().json.slot_to_book, event_id: $json.id, run_id: $('Ask the AI').first().json.run_id, meet_link: $json.hangoutLink || null }) }}"
       }
     },
     {
@@ -271,7 +271,7 @@
       ],
       "parameters": {
         "respondWith": "json",
-        "responseBody": "={{ JSON.stringify({ ok: true, action: $('Ask the AI').first().json.action, reply: $('Ask the AI').first().json.reply_text, run_id: $('Ask the AI').first().json.run_id }) }}",
+        "responseBody": "={{ JSON.stringify({ ok: true, action: $('Ask the AI').first().json.action, reply: ($('Mark as booked').isExecuted ? $('Mark as booked').first().json.reply_text : $('Ask the AI').first().json.reply_text), run_id: $('Ask the AI').first().json.run_id }) }}",
         "options": {}
       }
     },
@@ -593,7 +593,7 @@
         "sendTo": "={{ $env.OWNER_ALERT_EMAIL }}",
         "subject": "={{ ($('Ask the AI').first().json.hot ? 'Urgent lead' : 'Lead needs a reply') + ' — Maple Street Property Management' }}",
         "emailType": "text",
-        "message": "={{ [$('Ask the AI').first().json.summary, '', 'Name: ' + ($('Ask the AI').first().json.lead.name || '-'), 'Email: ' + ($('Ask the AI').first().json.lead.email || '-'), 'Phone: ' + ($('Ask the AI').first().json.lead.phone || '-'), 'Last reply sent: ' + ($('Ask the AI').first().json.reply_text || '-'), 'Run log: http://localhost:8100/runs/' + $('Ask the AI').first().json.run_id].join('\\n') }}",
+        "message": "={{ [$('Ask the AI').first().json.summary, '', 'Name: ' + ($('Ask the AI').first().json.lead.name || '-'), 'Email: ' + ($('Ask the AI').first().json.lead.email || '-'), 'Phone: ' + ($('Ask the AI').first().json.lead.phone || '-'), 'Last reply sent: ' + (($('Mark as booked').isExecuted ? $('Mark as booked').first().json.reply_text : $('Ask the AI').first().json.reply_text) || '-'), 'Run log: http://localhost:8100/runs/' + $('Ask the AI').first().json.run_id].join('\\n') }}",
         "options": {
           "appendAttribution": false
         }
