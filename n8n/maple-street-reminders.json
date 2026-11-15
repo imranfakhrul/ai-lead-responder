@@ -49,12 +49,138 @@
       }
     },
     {
-      "id": "fe0c92d5-1c0f-5967-a09c-bd8f8171fc16",
+      "id": "7bc577f0-079a-52ac-8a79-e7648c9a12b5",
+      "name": "Check the calendar",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=https://www.googleapis.com/calendar/v3/calendars/{{ encodeURIComponent($env.CALENDAR_MAPLE_STREET) }}/events/{{ $json.event_id || 'none' }}",
+        "options": {
+          "timeout": 30000
+        },
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleCalendarOAuth2Api"
+      },
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "id": "",
+          "name": "Google Calendar account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "660f2dba-7d4e-56f1-9095-393f111c2b97",
+      "name": "Still on?",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const r = $('Find due reminders').item.json;\nconst ev = $json;\nif (!r.event_id) return { json: { ...r, state: 'send' } };\nconst err = String(ev.error?.message ?? ev.error ?? '');\nif (ev.status === 'cancelled' || /\\b(404|410)\\b/.test(err)) return { json: { ...r, state: 'cancelled' } };\nconst start = ev.start?.dateTime;\nif (start && new Date(start).getTime() !== new Date(r.slot).getTime()) return { json: { ...r, state: 'moved', new_slot: start } };\nreturn { json: { ...r, state: 'send' } };  // could not check (other error): remind anyway",
+        "mode": "runOnceForEachItem"
+      }
+    },
+    {
+      "id": "d657fb25-8cab-5025-a8e2-39ef4bc27181",
+      "name": "Send or update?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        880,
+        300
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "8a10d3b0-9119-5226-a875-dc162b9aa3ce",
+                    "leftValue": "={{ $json.state === 'send' }}",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Send"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "0132177d-4051-593a-9751-d24bda0bca22",
+                    "leftValue": "={{ $json.state !== 'send' }}",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Changed"
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "d501779e-98b1-57b3-931c-2c7a4ee75e90",
+      "name": "Update the booking",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        500
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.BRAIN_URL }}/conversations/{{ $json.conversation_id }}/booking",
+        "options": {
+          "timeout": 30000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.state === 'cancelled' ? { cancelled: true } : { slot: $json.new_slot }) }}"
+      }
+    },
+    {
+      "id": "e907f9db-ecdc-5fd3-b1bf-5c87e4db2ba3",
       "name": "Email the reminder",
       "type": "n8n-nodes-base.gmail",
       "typeVersion": 2.1,
       "position": [
-        440,
+        1100,
         300
       ],
       "parameters": {
@@ -65,7 +191,8 @@
         "emailType": "text",
         "message": "={{ $json.text }}",
         "options": {
-          "appendAttribution": false
+          "appendAttribution": false,
+          "replyTo": "={{ $env.OWNER_ALERT_EMAIL }}"
         }
       },
       "credentials": {
@@ -73,15 +200,16 @@
           "id": "",
           "name": "Gmail account"
         }
-      }
+      },
+      "onError": "continueErrorOutput"
     },
     {
-      "id": "3afcaa0f-ee31-5ca4-bb40-f20aba239c59",
+      "id": "77457a1f-6062-5498-8694-bb4d2c2e6941",
       "name": "Mark as sent",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        660,
+        1540,
         300
       ],
       "parameters": {
@@ -92,7 +220,34 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ conversation_id: $('Find due reminders').item.json.conversation_id, kind: $('Find due reminders').item.json.kind, slot: $('Find due reminders').item.json.slot }) }}"
+        "jsonBody": "={{ JSON.stringify({ conversation_id: $('Still on?').item.json.conversation_id, kind: $('Still on?').item.json.kind, slot: $('Still on?').item.json.slot }) }}"
+      }
+    },
+    {
+      "id": "8d816578-e3d2-596e-80b8-2b68461785aa",
+      "name": "Tell the owner",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1540,
+        560
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $env.OWNER_ALERT_EMAIL }}",
+        "subject": "=Reminder not sent — Maple Street Property Management",
+        "emailType": "text",
+        "message": "={{ ['A booking reminder could not be sent.', '', 'To: ' + $('Still on?').item.json.to, 'Message: ' + $('Still on?').item.json.text, '', 'Error: ' + JSON.stringify($json.error || $json)].join('\\n') }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "",
+          "name": "Gmail account"
+        }
       }
     }
   ],
@@ -112,7 +267,47 @@
       "main": [
         [
           {
+            "node": "Check the calendar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check the calendar": {
+      "main": [
+        [
+          {
+            "node": "Still on?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Still on?": {
+      "main": [
+        [
+          {
+            "node": "Send or update?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send or update?": {
+      "main": [
+        [
+          {
             "node": "Email the reminder",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Update the booking",
             "type": "main",
             "index": 0
           }
@@ -124,6 +319,13 @@
         [
           {
             "node": "Mark as sent",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Tell the owner",
             "type": "main",
             "index": 0
           }

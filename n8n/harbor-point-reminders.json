@@ -49,12 +49,138 @@
       }
     },
     {
-      "id": "551bee82-5d83-5402-960d-adf35a65822a",
+      "id": "7bc577f0-079a-52ac-8a79-e7648c9a12b5",
+      "name": "Check the calendar",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=https://www.googleapis.com/calendar/v3/calendars/{{ encodeURIComponent($env.CALENDAR_HARBOR_POINT) }}/events/{{ $json.event_id || 'none' }}",
+        "options": {
+          "timeout": 30000
+        },
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleCalendarOAuth2Api"
+      },
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "id": "",
+          "name": "Google Calendar account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "660f2dba-7d4e-56f1-9095-393f111c2b97",
+      "name": "Still on?",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const r = $('Find due reminders').item.json;\nconst ev = $json;\nif (!r.event_id) return { json: { ...r, state: 'send' } };\nconst err = String(ev.error?.message ?? ev.error ?? '');\nif (ev.status === 'cancelled' || /\\b(404|410)\\b/.test(err)) return { json: { ...r, state: 'cancelled' } };\nconst start = ev.start?.dateTime;\nif (start && new Date(start).getTime() !== new Date(r.slot).getTime()) return { json: { ...r, state: 'moved', new_slot: start } };\nreturn { json: { ...r, state: 'send' } };  // could not check (other error): remind anyway",
+        "mode": "runOnceForEachItem"
+      }
+    },
+    {
+      "id": "d657fb25-8cab-5025-a8e2-39ef4bc27181",
+      "name": "Send or update?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        880,
+        300
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "8a10d3b0-9119-5226-a875-dc162b9aa3ce",
+                    "leftValue": "={{ $json.state === 'send' }}",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Send"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "0132177d-4051-593a-9751-d24bda0bca22",
+                    "leftValue": "={{ $json.state !== 'send' }}",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Changed"
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "d501779e-98b1-57b3-931c-2c7a4ee75e90",
+      "name": "Update the booking",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        500
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.BRAIN_URL }}/conversations/{{ $json.conversation_id }}/booking",
+        "options": {
+          "timeout": 30000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.state === 'cancelled' ? { cancelled: true } : { slot: $json.new_slot }) }}"
+      }
+    },
+    {
+      "id": "5aacbff3-a002-5346-8f03-a85499ca66c1",
       "name": "Email the reminder",
       "type": "n8n-nodes-base.gmail",
       "typeVersion": 2.1,
       "position": [
-        660,
+        1320,
         400
       ],
       "parameters": {
@@ -64,6 +190,55 @@
         "subject": "={{ 'Reminder: your consult ' + $json.when_text }}",
         "emailType": "text",
         "message": "={{ $json.text }}",
+        "options": {
+          "appendAttribution": false,
+          "replyTo": "={{ $env.OWNER_ALERT_EMAIL }}"
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "",
+          "name": "Gmail account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "77457a1f-6062-5498-8694-bb4d2c2e6941",
+      "name": "Mark as sent",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.BRAIN_URL }}/reminders/sent",
+        "options": {
+          "timeout": 30000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ conversation_id: $('Still on?').item.json.conversation_id, kind: $('Still on?').item.json.kind, slot: $('Still on?').item.json.slot }) }}"
+      }
+    },
+    {
+      "id": "8d816578-e3d2-596e-80b8-2b68461785aa",
+      "name": "Tell the owner",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1540,
+        560
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $env.OWNER_ALERT_EMAIL }}",
+        "subject": "=Reminder not sent — Harbor Point Immigration Law",
+        "emailType": "text",
+        "message": "={{ ['A booking reminder could not be sent.', '', 'To: ' + $('Still on?').item.json.to, 'Message: ' + $('Still on?').item.json.text, '', 'Error: ' + JSON.stringify($json.error || $json)].join('\\n') }}",
         "options": {
           "appendAttribution": false
         }
@@ -76,32 +251,12 @@
       }
     },
     {
-      "id": "eee22d98-81aa-5777-a9e2-772ac71a15b7",
-      "name": "Mark as sent",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [
-        880,
-        300
-      ],
-      "parameters": {
-        "method": "POST",
-        "url": "={{ $env.BRAIN_URL }}/reminders/sent",
-        "options": {
-          "timeout": 30000
-        },
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ conversation_id: $('Find due reminders').item.json.conversation_id, kind: $('Find due reminders').item.json.kind, slot: $('Find due reminders').item.json.slot }) }}"
-      }
-    },
-    {
-      "id": "7138d555-e7b4-5a55-9281-28f7f88f31f3",
+      "id": "0c0ea4fe-b534-5711-808d-917310c074e8",
       "name": "Which channel?",
       "type": "n8n-nodes-base.switch",
       "typeVersion": 3.2,
       "position": [
-        440,
+        1100,
         300
       ],
       "parameters": {
@@ -162,12 +317,12 @@
       }
     },
     {
-      "id": "4ec16b34-9dc9-5154-a0f0-1889a7271130",
+      "id": "d2c64616-8e4d-5d0e-a876-627a71cb58f6",
       "name": "Send WhatsApp reminder",
       "type": "n8n-nodes-base.whatsApp",
       "typeVersion": 1.1,
       "position": [
-        660,
+        1320,
         200
       ],
       "parameters": {
@@ -184,15 +339,67 @@
           "id": "",
           "name": "WhatsApp account"
         }
-      }
+      },
+      "onError": "continueErrorOutput"
     }
   ],
   "connections": {
+    "Every 15 minutes": {
+      "main": [
+        [
+          {
+            "node": "Find due reminders",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
     "Find due reminders": {
       "main": [
         [
           {
+            "node": "Check the calendar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check the calendar": {
+      "main": [
+        [
+          {
+            "node": "Still on?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Still on?": {
+      "main": [
+        [
+          {
+            "node": "Send or update?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send or update?": {
+      "main": [
+        [
+          {
             "node": "Which channel?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Update the booking",
             "type": "main",
             "index": 0
           }
@@ -225,6 +432,13 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "Tell the owner",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
@@ -236,14 +450,10 @@
             "type": "main",
             "index": 0
           }
-        ]
-      ]
-    },
-    "Every 15 minutes": {
-      "main": [
+        ],
         [
           {
-            "node": "Find due reminders",
+            "node": "Tell the owner",
             "type": "main",
             "index": 0
           }

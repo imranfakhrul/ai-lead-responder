@@ -41,8 +41,11 @@ def node(name, type_, version, params, pos, creds=None, **extra):
     return n
 
 
-def code(name, js, pos, **extra):
-    return node(name, "code", 2, {"jsCode": js.strip()}, pos, **extra)
+def code(name, js, pos, mode=None, **extra):
+    params = {"jsCode": js.strip()}
+    if mode:
+        params["mode"] = mode  # "runOnceForEachItem": $json is one item, return one item
+    return node(name, "code", 2, params, pos, **extra)
 
 
 def http(name, method, url, pos, body=None, cred=None, headers=None, query=None, timeout=30000, **extra):
@@ -70,10 +73,13 @@ def if_(name, left, op, right, pos):
         "conditions": [cond], "combinator": "and"}, "looseTypeValidation": True, "options": {}}, pos)
 
 
-def gmail(name, to, subject, message, pos):
+def gmail(name, to, subject, message, pos, reply_to=None, **extra):
+    options = {"appendAttribution": False}
+    if reply_to:
+        options["replyTo"] = reply_to
     return node(name, "gmail", 2.1, {"resource": "message", "operation": "send", "sendTo": to, "subject": subject,
-                                     "emailType": "text", "message": message,
-                                     "options": {"appendAttribution": False}}, pos, creds=["gmailOAuth2"])
+                                     "emailType": "text", "message": message, "options": options},
+                pos, creds=["gmailOAuth2"], **extra)
 
 
 def respond(name, body, pos, code_=200):
@@ -91,13 +97,13 @@ def switch(name, outputs, pos):
     return node(name, "switch", 3.2, {"rules": {"values": rules}, "looseTypeValidation": True, "options": {}}, pos)
 
 
-def whatsapp_send(name, to, text, pos, phone_number_id="={{ $('Read WhatsApp').first().json.phone_number_id }}"):
+def whatsapp_send(name, to, text, pos, phone_number_id="={{ $('Read WhatsApp').first().json.phone_number_id }}", **extra):
     """Free-form text: allowed only inside Meta's 24-hour window after the lead's last message."""
     return node(name, "whatsApp", 1.1, {
         "resource": "message", "operation": "send",
         "phoneNumberId": phone_number_id,
         "recipientPhoneNumber": to, "messageType": "text", "textBody": text, "additionalFields": {}},
-        pos, creds=["whatsAppApi"])
+        pos, creds=["whatsAppApi"], **extra)
 
 
 def wire(*pairs):
@@ -380,33 +386,67 @@ ms_conn = wire(
 # WhatsApp reminders are plain text, so the brain lists them only inside the 24-hour window.
 HP_REMIND, MS_REMIND = "LRharborRemind01", "LRmapleRemind001"
 DUE = "Find due reminders"
-MARK_SENT_BODY = ("={{ JSON.stringify({ conversation_id: $('" + DUE + "').item.json.conversation_id,"
-                  " kind: $('" + DUE + "').item.json.kind, slot: $('" + DUE + "').item.json.slot }) }}")
+R = "$('Still on?').item.json"  # the reminder being sent, after the calendar check
+MARK_SENT_BODY = ("={{ JSON.stringify({ conversation_id: " + R + ".conversation_id,"
+                  " kind: " + R + ".kind, slot: " + R + ".slot }) }}")
+
+# Final review, 15 Nov: reminders follow the calendar. If someone moved or cancelled the event in
+# Google Calendar, tell the brain and send nothing this round; the next poll uses the new time.
+CHECK_JS = r"""
+const r = $('Find due reminders').item.json;
+const ev = $json;
+if (!r.event_id) return { json: { ...r, state: 'send' } };
+const err = String(ev.error?.message ?? ev.error ?? '');
+if (ev.status === 'cancelled' || /\b(404|410)\b/.test(err)) return { json: { ...r, state: 'cancelled' } };
+const start = ev.start?.dateTime;
+if (start && new Date(start).getTime() !== new Date(r.slot).getTime()) return { json: { ...r, state: 'moved', new_slot: start } };
+return { json: { ...r, state: 'send' } };  // could not check (other error): remind anyway
+"""
 
 
-def reminder_workflow(id_, business_id, business_name, booking_word, err_id, whatsapp):
+def reminder_workflow(id_, business_id, business_name, booking_word, err_id, calendar_env, whatsapp):
+    on_fail = {"onError": "continueErrorOutput"}  # one failed send must not stop the others being marked
     nodes = [
         node("Every 15 minutes", "scheduleTrigger", 1.2,
              {"rule": {"interval": [{"field": "minutes", "minutesInterval": 15}]}}, (0, 300)),
         http(DUE, "GET", "={{ $env.BRAIN_URL }}/reminders/due", (220, 300), query={"business_id": business_id}),
+        http("Check the calendar", "GET",
+             "=https://www.googleapis.com/calendar/v3/calendars/{{ encodeURIComponent($env." + calendar_env
+             + ") }}/events/{{ $json.event_id || 'none' }}", (440, 300), cred="googleCalendarOAuth2Api",
+             onError="continueRegularOutput"),
+        code("Still on?", CHECK_JS, (660, 300), mode="runOnceForEachItem"),
+        switch("Send or update?", [("Send", "={{ $json.state === 'send' }}"),
+                                   ("Changed", "={{ $json.state !== 'send' }}")], (880, 300)),
+        http("Update the booking", "POST", "={{ $env.BRAIN_URL }}/conversations/{{ $json.conversation_id }}/booking",
+             (1100, 500), body="={{ JSON.stringify($json.state === 'cancelled' ? { cancelled: true } : { slot: $json.new_slot }) }}"),
         gmail("Email the reminder", "={{ $json.to }}",
               "={{ 'Reminder: your " + booking_word + " ' + $json.when_text }}", "={{ $json.text }}",
-              (660, 400) if whatsapp else (440, 300)),
-        http("Mark as sent", "POST", "={{ $env.BRAIN_URL }}/reminders/sent", (880, 300) if whatsapp else (660, 300),
-             body=MARK_SENT_BODY),
+              (1320, 400) if whatsapp else (1100, 300), reply_to="={{ $env.OWNER_ALERT_EMAIL }}", **on_fail),
+        http("Mark as sent", "POST", "={{ $env.BRAIN_URL }}/reminders/sent", (1540, 300), body=MARK_SENT_BODY),
+        gmail("Tell the owner", "={{ $env.OWNER_ALERT_EMAIL }}", f"=Reminder not sent — {business_name}",
+              "={{ ['A booking reminder could not be sent.', '', 'To: ' + " + R + ".to,"
+              " 'Message: ' + " + R + ".text, '', 'Error: ' + JSON.stringify($json.error || $json)].join('\\n') }}",
+              (1540, 560)),
     ]
+    send_email = "Email the reminder"
     if whatsapp:
         nodes += [
             switch("Which channel?", [("WhatsApp", "={{ $json.channel === 'whatsapp' }}"),
-                                      ("Email", "={{ $json.channel !== 'whatsapp' }}")], (440, 300)),
-            whatsapp_send("Send WhatsApp reminder", "={{ $json.to }}", "={{ $json.text }}", (660, 200),
-                          phone_number_id="={{ $env.WHATSAPP_PHONE_NUMBER_ID }}"),
+                                      ("Email", "={{ $json.channel !== 'whatsapp' }}")], (1100, 300)),
+            whatsapp_send("Send WhatsApp reminder", "={{ $json.to }}", "={{ $json.text }}", (1320, 200),
+                          phone_number_id="={{ $env.WHATSAPP_PHONE_NUMBER_ID }}", **on_fail),
         ]
-        conn = wire((DUE, "Which channel?"), ("Which channel?", "Send WhatsApp reminder", 0),
-                    ("Which channel?", "Email the reminder", 1), ("Send WhatsApp reminder", "Mark as sent"),
-                    ("Email the reminder", "Mark as sent"), ("Every 15 minutes", DUE))
+        conn = wire(("Every 15 minutes", DUE), (DUE, "Check the calendar"), ("Check the calendar", "Still on?"),
+                    ("Still on?", "Send or update?"), ("Send or update?", "Which channel?", 0),
+                    ("Send or update?", "Update the booking", 1),
+                    ("Which channel?", "Send WhatsApp reminder", 0), ("Which channel?", send_email, 1),
+                    ("Send WhatsApp reminder", "Mark as sent", 0), ("Send WhatsApp reminder", "Tell the owner", 1),
+                    (send_email, "Mark as sent", 0), (send_email, "Tell the owner", 1))
     else:
-        conn = wire(("Every 15 minutes", DUE), (DUE, "Email the reminder"), ("Email the reminder", "Mark as sent"))
+        conn = wire(("Every 15 minutes", DUE), (DUE, "Check the calendar"), ("Check the calendar", "Still on?"),
+                    ("Still on?", "Send or update?"), ("Send or update?", send_email, 0),
+                    ("Send or update?", "Update the booking", 1),
+                    (send_email, "Mark as sent", 0), (send_email, "Tell the owner", 1))
     return workflow(id_, f"{business_name} — {booking_word} reminders", nodes, conn, err_id)
 
 
@@ -419,8 +459,8 @@ def main() -> None:
         "harbor-point-lead-responder": workflow(HP_ID, f"{HP_NAME} — lead responder", hp_nodes, hp_conn, HP_ERR),
         "maple-street-errors": error_workflow(MS_ERR, MS_NAME),
         "maple-street-lead-responder": workflow(MS_ID, f"{MS_NAME} — lead responder", ms_nodes, ms_conn, MS_ERR),
-        "harbor-point-reminders": reminder_workflow(HP_REMIND, "harbor-point-law", HP_NAME, "consult", HP_ERR, True),
-        "maple-street-reminders": reminder_workflow(MS_REMIND, "maple-street-pm", MS_NAME, "showing", MS_ERR, False),
+        "harbor-point-reminders": reminder_workflow(HP_REMIND, "harbor-point-law", HP_NAME, "consult", HP_ERR, "CALENDAR_HARBOR_POINT", True),
+        "maple-street-reminders": reminder_workflow(MS_REMIND, "maple-street-pm", MS_NAME, "showing", MS_ERR, "CALENDAR_MAPLE_STREET", False),
     }
     for fname, wf in flows.items():
         (OUT / f"{fname}.json").write_text(json.dumps(wf, indent=2, ensure_ascii=False) + "\n")
