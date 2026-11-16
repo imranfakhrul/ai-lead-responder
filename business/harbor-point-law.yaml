@@ -52,3 +52,5 @@ never:
   - Never say a consult is booked unless the system has booked it.
 
 hot_rule: The deadline is within 30 days.
+
+handoff_reply: "Good question. I've passed it to the team, and someone from the firm will get back to you."

@@ -44,3 +44,17 @@ def test_bad_hours_are_rejected(tmp_path):
 def test_load_all_keys_by_id():
     businesses = load_all(Path("business"))
     assert set(businesses) == {"harbor-point-law", "maple-street-pm"}
+
+
+@pytest.mark.parametrize("path,team", [(LAW, "the firm"), (PM, "our leasing team")])
+def test_handoff_reply_loaded(path, team):
+    assert load_business(path).handoff_reply == (
+        "Good question. I've passed it to the team, and someone from " + team + " will get back to you.")
+
+
+def test_missing_handoff_reply_rejected():
+    from brain.business import Business
+    data = load_business(LAW).model_dump()
+    data.pop("handoff_reply", None)
+    with pytest.raises(ValueError, match="handoff_reply"):
+        Business.model_validate(data)

@@ -39,6 +39,7 @@ class Business(BaseModel):
     never: list[str]
     hot_rule: str
     off_topic_reply: str  # sent, word for word, to spam or an unrelated message (once in a row)
+    handoff_reply: str  # code-written acknowledgement when a person must answer
     video_meeting: bool = False  # True: n8n adds a Meet link and the confirmation carries it
 
     brand_color: str = "#1F3A5F"  # accent colour of this business's emails, #RRGGBB

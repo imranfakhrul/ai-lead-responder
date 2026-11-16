@@ -212,16 +212,24 @@ def handle_inbound(inbound: Inbound, store: Store, decider: Decider,
         store.update_conversation(conv.id, stage="spam")
         return finish("reply", business.off_topic_reply, summary="unrelated message; pointed back to the service")
 
+    # These replies belong to the business, never the model. Route before price checking:
+    # the AI text is discarded here; ordinary replies still pass through the price guard.
+    if conv.stage == "booked":
+        with log.step(run, "Hands to a person", "booked conversation"):
+            reply = business.handoff_reply
+            if conv.booked_slot:
+                slot = datetime.fromisoformat(conv.booked_slot)
+                if slot > now:  # after the meeting, "you're booked" would be false
+                    reply += f"\nYou're booked for {format_slot(slot, business)}."
+        return finish("reply", reply, hot=hot, alert=True, summary=d.summary)
+
+    if d.needs_person:
+        with log.step(run, "Hands to a person", "question not answered by business facts"):
+            reply = business.handoff_reply
+        return finish("reply", reply, hot=hot, alert=True, summary=d.summary)
+
     with log.step(run, "Checks price", "price list and live listings"):
         reply, _changed = guard_prices(d.reply, business.allowed_amounts(inbound.catalog))
-
-    # Already booked: remind them of the time and let a person handle anything else (a change,
-    # a question). Never book again from the old list: that would double-book (15 Nov).
-    if conv.stage == "booked" and conv.booked_slot:
-        slot = datetime.fromisoformat(conv.booked_slot)
-        if slot > now:  # after the meeting, "you're booked" would be false
-            reply = f"{reply}\nYou're booked for {format_slot(slot, business)}."
-        return finish("reply", reply, hot=hot, alert=True, summary=d.summary)
 
     # The lead picked one of the times already offered
     if inbound.channel != "chat" and d.intent == "slot_choice" and d.chosen_slot is not None and 0 <= d.chosen_slot < len(conv.offered_slots):

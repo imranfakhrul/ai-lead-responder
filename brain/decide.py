@@ -31,6 +31,7 @@ class Decision(BaseModel):
     lead_updates: list[LeadFact]
     missing: list[str]
     hot: bool
+    needs_person: bool = False
     chosen_slot: int | None
     reply: str
     summary: str

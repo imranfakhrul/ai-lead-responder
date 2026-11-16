@@ -44,3 +44,5 @@ never:
 
 hot_rule: The move-in date is within 14 days.
 off_topic_reply: Thanks for your message. This is Maple Street Property Management, and we can only help with renting one of our homes. Which home, or what rental question, can we help with?
+
+handoff_reply: "Good question. I've passed it to the team, and someone from our leasing team will get back to you."

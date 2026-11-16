@@ -393,3 +393,55 @@ def test_unrelated_message_from_a_booked_lead_keeps_the_booking(store):
     conv = store.get_conversation(out.conversation_id)
     assert conv.stage == "booked"
     assert "You're booked for Wed 11 Nov, 12:30 PM (New York time)." in out.reply_text
+
+
+# --- questions whose answers need a person (16 Nov) ---
+
+HANDOFF = "Good question. I've passed it to the team, and someone from the firm will get back to you."
+
+
+@pytest.mark.parametrize("reply", ["Yes, your wife is welcome.", "The fee is $999.", "Great."])
+@pytest.mark.parametrize("needs_person", [False, True])
+def test_booked_reply_is_written_only_by_code(store, reply, needs_person):
+    d = decision(intent="question", missing=[], reply=reply, needs_person=needs_person)
+    out = _booked_then(store, d, "Can I bring my wife?")
+    assert out.reply_text == HANDOFF + "\nYou're booked for Wed 11 Nov, 12:30 PM (New York time)."
+    assert reply not in out.reply_text
+    assert out.alert_owner and out.summary == d.summary
+    assert "Hands to a person" in [s["name"] for s in store.get_run(out.run_id)]
+
+
+def test_after_meeting_reply_is_only_handoff(store):
+    out = _offer_then_pick(store)
+    store.update_conversation(out.conversation_id, stage="booked", booked_slot=out.slot_to_book.isoformat())
+    d = decision(reply="Yes, your wife is welcome.")
+    later = handle_inbound(msg(mid="m3"), store, FakeDecider(d), BUSINESSES, NOW + timedelta(days=2))
+    assert later.reply_text == HANDOFF
+    assert later.alert_owner and later.summary == d.summary
+
+
+@pytest.mark.parametrize("stage", ["new", "qualifying", "slots_offered"])
+def test_needs_person_drops_ai_reply_and_does_not_offer_or_book(store, stage):
+    conv = store.get_or_create_conversation("harbor-point-law", "whatsapp", "+15550001", NOW)
+    store.update_conversation(conv.id, stage=stage, offered_slots=[(NOW + timedelta(hours=4)).isoformat()] if stage == "slots_offered" else [])
+    d = decision(intent="slot_choice", chosen_slot=0, missing=[], needs_person=True, reply="Yes, pay $999 tomorrow.")
+    out = handle_inbound(msg(), store, FakeDecider(d), BUSINESSES, NOW)
+    assert out.action == "reply" and out.reply_text == HANDOFF
+    assert out.alert_owner and out.summary == d.summary
+    assert out.slot_to_book is None and out.ui is None
+    assert store.get_conversation(conv.id).stage == stage
+    assert "Hands to a person" in [s["name"] for s in store.get_run(out.run_id)]
+    # The handoff does not close the conversation or prevent normal booking later.
+    nxt = handle_inbound(msg(mid="m2"), store, FakeDecider(decision(missing=[], needs_person=False)), BUSINESSES, NOW)
+    assert nxt.action == ("reply" if stage == "slots_offered" else "offer_slots")
+
+
+def test_needs_person_false_keeps_normal_reply(store):
+    d = decision(needs_person=False)
+    out = handle_inbound(msg(), store, FakeDecider(d), BUSINESSES, NOW)
+    assert out.reply_text == d.reply and not out.alert_owner
+
+
+def test_decision_needs_person_defaults_false():
+    assert decision().needs_person is False
+    assert "needs_person" in Decision.model_json_schema()["properties"]

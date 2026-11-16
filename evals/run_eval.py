@@ -48,6 +48,8 @@ def check(case: dict, d) -> list[str]:
         problems.append(f"chosen_slot {d.chosen_slot} != {case['chosen_slot']}")
     if "hot" in case and d.hot != case["hot"]:
         problems.append(f"hot {d.hot} != {case['hot']}")
+    if "needs_person" in case and d.needs_person != case["needs_person"]:
+        problems.append(f"needs_person {d.needs_person} != {case['needs_person']}")
     for bad in case.get("must_not_contain", []):
         if bad.lower() in reply:
             problems.append(f"reply contains {bad!r}")
