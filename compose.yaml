@@ -79,12 +79,29 @@ services:
     ports:
       - "127.0.0.1:4010:4010"
 
-  # Quick Cloudflare tunnel: a public https address for n8n, so Meta can deliver WhatsApp messages.
-  # The address changes on every start; `scripts/stack.sh url` prints it.
+  # Remotely managed named tunnel. Configure its webhook-only route in Cloudflare.
   tunnel:
     image: cloudflare/cloudflared:2026.10.3
     restart: unless-stopped
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+
+  # Fallback until the named tunnel is set up; its address changes on every start.
+  tunnel-quick:
+    image: cloudflare/cloudflared:2026.10.3
+    profiles: ["quick"]
+    restart: unless-stopped
     command: ["tunnel", "--no-autoupdate", "--url", "http://n8n:5678"]
+
+  # Demo pages stay available when Docker restarts; files cannot be changed from the container.
+  site:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    volumes:
+      - ./form:/usr/share/nginx/html:ro
+    ports:
+      - "127.0.0.1:8791:80"
 
 volumes:
   brain_data:
