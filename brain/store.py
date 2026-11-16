@@ -2,6 +2,7 @@
 
 import json
 import sqlite3
+from threading import RLock
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -9,10 +10,12 @@ from typing import Literal
 
 Stage = Literal["new", "qualifying", "slots_offered", "booked", "cancelled", "spam"]
 NEW_CONVERSATION_AFTER = timedelta(days=7)
-_UPDATABLE = {"stage", "lead", "offered_slots", "booked_slot", "hot", "meeting_link", "booked_at", "event_id"}
+_UPDATABLE = {"stage", "lead", "offered_slots", "booked_slot", "hot", "meeting_link", "booked_at", "event_id", "email_asked", "booking_pending"}
 _JSON_FIELDS = {"lead", "offered_slots"}
 
 _SCHEMA = """
+CREATE TABLE IF NOT EXISTS chat_requests (conversation_id INTEGER NOT NULL, at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS chat_requests_conversation ON chat_requests (conversation_id);
 CREATE TABLE IF NOT EXISTS seen (
     channel TEXT NOT NULL, message_id TEXT NOT NULL, PRIMARY KEY (channel, message_id));
 CREATE TABLE IF NOT EXISTS conversations (
@@ -49,11 +52,14 @@ class Conversation:
     meeting_link: str | None = None  # the Meet link n8n got from Google Calendar
     booked_at: str | None = None  # when /booked ran (ISO); decides which reminders still make sense
     event_id: str | None = None  # the Google Calendar event; reminders check it was not moved or cancelled
+    email_asked: bool = False
+    booking_pending: bool = False
     messages: list[tuple[str, str, str]] = field(default_factory=list)  # (role, text, at ISO)
 
 
 class Store:
     def __init__(self, db_path: Path):
+        self._chat_lock = RLock()
         self.db = sqlite3.connect(db_path, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(_SCHEMA)
@@ -61,12 +67,45 @@ class Store:
         if "links" not in cols:  # added in Task 8; older databases get the column here
             self.db.execute("ALTER TABLE conversations ADD COLUMN links TEXT NOT NULL DEFAULT '{}'")
             self.db.commit()
-        for col in ("meeting_link", "booked_at", "event_id", "owner_emailed_at"):  # added 15 Nov (Meet link and reminders)
+        for col in ("meeting_link", "booked_at", "event_id", "owner_emailed_at", "email_asked", "booking_pending"):  # additive migrations; chat flags added 16 Nov
             if col not in cols:
                 self.db.execute(f"ALTER TABLE conversations ADD COLUMN {col} TEXT")
                 if col == "owner_emailed_at":  # older leads count as handled: no flood of "did not book" emails
                     self.db.execute("UPDATE conversations SET owner_emailed_at = last_at")
                 self.db.commit()
+
+    def accept_chat_request(self, conversation_id: int, sender: str, now: datetime) -> bool:
+        """The 60-request budget follows a conversation; the minute budget follows its sender.
+
+        Contact/book requests count too. The lock keeps simultaneous browser requests
+        from both passing the last available place in the minute budget.
+        """
+        with self._chat_lock:
+            total = self.db.execute("SELECT COUNT(*) FROM chat_requests WHERE conversation_id=?",
+                                    (conversation_id,)).fetchone()[0]
+            rows = self.db.execute(
+                "SELECT r.at FROM chat_requests r JOIN conversations c ON c.id=r.conversation_id "
+                "WHERE c.channel='chat' AND c.sender=?", (sender,)).fetchall()
+            recent = sum(datetime.fromisoformat(r["at"]) > now - timedelta(minutes=1) for r in rows)
+            if total >= 60 or recent >= 10:
+                return False
+            self.db.execute("INSERT INTO chat_requests (conversation_id, at) VALUES (?, ?)",
+                            (conversation_id, now.isoformat()))
+            self.db.commit()
+            return True
+
+    def claim_chat_booking(self, conversation_id: int) -> bool:
+        """Reserve the calendar request once, including while n8n is creating its event.
+
+        A failed/uncertain calendar request stays pending for manual review: retrying
+        blindly could create a second real event after a network timeout.
+        """
+        with self._chat_lock:
+            claimed = self.db.execute(
+                "UPDATE conversations SET booking_pending='yes' "
+                "WHERE id=? AND booking_pending IS NULL AND stage != 'booked'", (conversation_id,)).rowcount
+            self.db.commit()
+            return claimed == 1
 
     def seen_message(self, channel: str, message_id: str) -> bool:
         """Records the message id. True if it had been recorded before (a duplicate delivery)."""
@@ -100,6 +139,7 @@ class Store:
             stage=r["stage"], lead=json.loads(r["lead"]), offered_slots=json.loads(r["offered_slots"]),
             booked_slot=r["booked_slot"], hot=bool(r["hot"]), links=json.loads(r["links"]),
             meeting_link=r["meeting_link"], booked_at=r["booked_at"], event_id=r["event_id"],
+            email_asked=bool(r["email_asked"]), booking_pending=bool(r["booking_pending"]),
             messages=[(m["role"], m["text"], m["at"]) for m in msgs])
 
     def booked_conversations(self, business_id: str) -> list[Conversation]:

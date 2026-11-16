@@ -13,7 +13,7 @@ from urllib.parse import quote, urlparse
 FONT = "-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
 RED, RED_BG = "#B42318", "#FEF3F2"
 HOT_LINE = "Urgent: this lead meets the hot-lead rule."
-CHANNELS = {"whatsapp": "WhatsApp", "form": "Website form", "email": "Email"}
+CHANNELS = {"whatsapp": "WhatsApp", "form": "Website form", "chat": "Website chat", "email": "Email"}
 
 
 def esc(value) -> str:
@@ -166,7 +166,8 @@ def followup_html(business, lead: dict, channel: str, hot: bool, messages: list[
     name = lead.get("name") or "A lead"
     accent = business.brand_color
     body = (_banner(HOT_LINE) if hot else "")
-    body += '<p style="margin:0 0 16px 0;font-size:16px;">Reach out to them yourself.</p>'
+    contact = "Reach out to them yourself." if lead.get("email") or lead.get("phone") else "They left no contact details"
+    body += f'<p style="margin:0 0 16px 0;font-size:16px;">{contact}</p>'
     body += _buttons(reach_out_buttons(lead, accent))
     body += _section("Lead details") + _details(lead_rows(lead, channel))
     body += _section("What was said")

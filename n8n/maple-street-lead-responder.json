@@ -31,7 +31,7 @@
         300
       ],
       "parameters": {
-        "jsCode": "// The website form's POST -> one message in the shape the AI service expects.\nconst b = $input.first().json.body || {};\nconst problems = [];\nif (!String(b.message || '').trim()) problems.push('message is empty');\nif (!b.email && !b.phone) problems.push('give an email or a phone number');\nif (problems.length) return [{ json: { valid: false, problems } }];\nreturn [{ json: { valid: true, started: Date.now(),\n  channel: 'form', message_id: String(b.message_id || $execution.id), sender: String(b.email || b.phone).toLowerCase(),\n  name: b.name || null, email: b.email || null, phone: b.phone || null, text: String(b.message).trim(),\n  received_at: new Date().toISOString(), business_id: 'maple-street-pm' } }];"
+        "jsCode": "// The website form's POST -> one message in the shape the AI service expects.\nconst b = $input.first().json.body || {};\nconst problems = [];\nconst chat = !!b.session_id;\nconst kind = b.kind || 'message';\nif (!chat && !String(b.message || '').trim()) problems.push('message is empty');\nif (!chat && !b.email && !b.phone) problems.push('give an email or a phone number');\nif (problems.length) return [{ json: { valid: false, problems } }];\nreturn [{ json: { valid: true, started: Date.now(),\n  channel: chat ? 'chat' : 'form', kind: chat ? kind : 'message',\n  slot_index: b.slot_index ?? null, honeypot: String(b.honeypot || ''),\n  message_id: String(b.message_id || $execution.id), sender: chat ? String(b.session_id) : String(b.email || b.phone).toLowerCase(),\n  name: b.name || null, email: b.email || null, phone: b.phone || null, text: String(b.message || '').trim(),\n  received_at: new Date().toISOString(), business_id: 'maple-street-pm' } }];"
       }
     },
     {
@@ -238,7 +238,8 @@
           "id": "",
           "name": "Google Calendar account"
         }
-      }
+      },
+      "onError": "continueErrorOutput"
     },
     {
       "id": "034478ea-fad0-5f32-8ba5-2bd02a70afa2",
@@ -298,7 +299,7 @@
       ],
       "parameters": {
         "respondWith": "json",
-        "responseBody": "={{ JSON.stringify({ ok: true, action: $('Ask the AI').first().json.action, reply: ($('Mark as booked').isExecuted ? $('Mark as booked').first().json.reply_text : $('Ask the AI').first().json.reply_text), run_id: $('Ask the AI').first().json.run_id }) }}",
+        "responseBody": "={{ JSON.stringify({ ok: true, action: $('Ask the AI').first().json.action, reply: ($('Mark as booked').isExecuted ? $('Mark as booked').first().json.reply_text : $('Ask the AI').first().json.reply_text), ui: ($('Mark as booked').isExecuted ? $('Mark as booked').first().json.ui : $('Ask the AI').first().json.ui), run_id: $('Ask the AI').first().json.run_id }) }}",
         "options": {}
       }
     },
@@ -631,6 +632,149 @@
           "name": "Gmail account"
         }
       }
+    },
+    {
+      "id": "76be2594-aa0e-502a-a586-1fa7021fbab4",
+      "name": "Website chat booking?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1760,
+        820
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cc101f5d-f8ca-5efa-a09c-da44aeb1bfb7",
+              "leftValue": "={{ $('Read the form').isExecuted && $('Read the form').first().json.channel === 'chat' }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "fe3f6abf-0fd2-51a1-ae39-76aaeeeff0b6",
+      "name": "Record booking failure",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1980,
+        820
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.BRAIN_URL }}/booking-failed",
+        "options": {
+          "timeout": 30000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ conversation_id: $('Ask the AI').first().json.conversation_id, run_id: $('Ask the AI').first().json.run_id }) }}"
+      }
+    },
+    {
+      "id": "1931ca54-67f5-5790-9764-f58773af0a55",
+      "name": "Explain booking problem",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        2200,
+        820
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, reply: $json.reply_text, ui: $json.ui, run_id: $json.run_id }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "5b9bef82-0aec-5cd6-9e3f-b7df14b4c53c",
+      "name": "Booking failure needs owner?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2200,
+        1000
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "d82c8467-38d4-56f6-9dfd-3b57c8acdf42",
+              "leftValue": "={{ $json.alert_owner }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "192e2a3a-819b-5054-a046-c7e46514450a",
+      "name": "Tell owner booking failed",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        2420,
+        1000
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $env.OWNER_ALERT_EMAIL }}",
+        "subject": "={{ $json.owner_alert_email.subject }}",
+        "emailType": "html",
+        "message": "={{ $json.owner_alert_email.html }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "id": "7ec83119-b712-5304-b3f7-9e41f97ce4bc",
+      "name": "Raise calendar error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1980,
+        1180
+      ],
+      "parameters": {
+        "jsCode": "throw new Error('Calendar booking failed: ' + JSON.stringify($json.error || $json));"
+      }
     }
   ],
   "connections": {
@@ -741,6 +885,13 @@
         [
           {
             "node": "Mark as booked",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Website chat booking?",
             "type": "main",
             "index": 0
           }
@@ -892,6 +1043,51 @@
         [
           {
             "node": "Alert the owner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Website chat booking?": {
+      "main": [
+        [
+          {
+            "node": "Record booking failure",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Raise calendar error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record booking failure": {
+      "main": [
+        [
+          {
+            "node": "Explain booking problem",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Booking failure needs owner?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Booking failure needs owner?": {
+      "main": [
+        [
+          {
+            "node": "Tell owner booking failed",
             "type": "main",
             "index": 0
           }

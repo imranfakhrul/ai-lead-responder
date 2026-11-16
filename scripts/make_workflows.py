@@ -132,12 +132,16 @@ def read_form_js(business_id: str) -> str:
 // The website form's POST -> one message in the shape the AI service expects.
 const b = $input.first().json.body || {};
 const problems = [];
-if (!String(b.message || '').trim()) problems.push('message is empty');
-if (!b.email && !b.phone) problems.push('give an email or a phone number');
+const chat = !!b.session_id;
+const kind = b.kind || 'message';
+if (!chat && !String(b.message || '').trim()) problems.push('message is empty');
+if (!chat && !b.email && !b.phone) problems.push('give an email or a phone number');
 if (problems.length) return [{ json: { valid: false, problems } }];
 return [{ json: { valid: true, started: Date.now(),
-  channel: 'form', message_id: String(b.message_id || $execution.id), sender: String(b.email || b.phone).toLowerCase(),
-  name: b.name || null, email: b.email || null, phone: b.phone || null, text: String(b.message).trim(),
+  channel: chat ? 'chat' : 'form', kind: chat ? kind : 'message',
+  slot_index: b.slot_index ?? null, honeypot: String(b.honeypot || ''),
+  message_id: String(b.message_id || $execution.id), sender: chat ? String(b.session_id) : String(b.email || b.phone).toLowerCase(),
+  name: b.name || null, email: b.email || null, phone: b.phone || null, text: String(b.message || '').trim(),
   received_at: new Date().toISOString(), business_id: '""" + business_id + r"""' } }];
 """
 
@@ -207,7 +211,8 @@ SENT_TEXT = ("($('Mark as booked').isExecuted ? $('Mark as booked').first().json
              " : $('Ask the AI').first().json.reply_text)")
 
 REPLY_BODY = ("={{ JSON.stringify({ ok: true, action: $('Ask the AI').first().json.action,"
-              " reply: " + SENT_TEXT + ", run_id: $('Ask the AI').first().json.run_id }) }}")
+              " reply: " + SENT_TEXT + ", ui: ($('Mark as booked').isExecuted ? $('Mark as booked').first().json.ui : $('Ask the AI').first().json.ui),"
+              " run_id: $('Ask the AI').first().json.run_id }) }}")
 
 
 def owner_email(pos, business_name):
@@ -390,6 +395,43 @@ ms_conn = wire(
     ("Add showing in Buildium", "Note it"), ("Note it", "Buildium done"),
     ("Buildium done", "Urgent?"), ("Urgent?", "Alert the owner", 0),
 )
+
+
+# A chat calendar failure must answer the waiting browser and identify the lead
+# to the owner. Other channels retain the existing error-workflow behaviour.
+def add_chat_booking_failure(nodes, connections):
+    calendar = next(n for n in nodes if n["name"] == "Add to calendar")
+    calendar["onError"] = "continueErrorOutput"
+    nodes.extend([
+        if_("Website chat booking?",
+            "={{ $('Read the form').isExecuted && $('Read the form').first().json.channel === 'chat' }}",
+            "true", None, (1760, 820)),
+        http("Record booking failure", "POST", "={{ $env.BRAIN_URL }}/booking-failed", (1980, 820),
+             body="={{ JSON.stringify({ conversation_id: $('Ask the AI').first().json.conversation_id, run_id: $('Ask the AI').first().json.run_id }) }}"),
+        respond("Explain booking problem",
+                "={{ JSON.stringify({ ok: true, reply: $json.reply_text, ui: $json.ui, run_id: $json.run_id }) }}", (2200, 820)),
+        if_("Booking failure needs owner?", "={{ $json.alert_owner }}", "true", None, (2200, 1000)),
+        gmail("Tell owner booking failed", "={{ $env.OWNER_ALERT_EMAIL }}",
+              "={{ $json.owner_alert_email.subject }}", "={{ $json.owner_alert_email.html }}", (2420, 1000), html=True),
+        code("Raise calendar error", "throw new Error('Calendar booking failed: ' + JSON.stringify($json.error || $json));", (1980, 1180)),
+    ])
+    for source, outputs in wire(
+        ("Add to calendar", "Website chat booking?", 1),
+        ("Website chat booking?", "Record booking failure", 0),
+        ("Website chat booking?", "Raise calendar error", 1),
+        ("Record booking failure", "Explain booking problem"),
+        ("Record booking failure", "Booking failure needs owner?"),
+        ("Booking failure needs owner?", "Tell owner booking failed", 0),
+    ).items():
+        existing = connections.setdefault(source, {"main": []})["main"]
+        for i, targets in enumerate(outputs["main"]):
+            while len(existing) <= i:
+                existing.append([])
+            existing[i].extend(targets)
+
+
+add_chat_booking_failure(hp_nodes, hp_conn)
+add_chat_booking_failure(ms_nodes, ms_conn)
 
 
 # ---------------------------------------------------------------- reminders (plan 2026-11-15, Task 5)

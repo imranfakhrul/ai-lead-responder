@@ -10,7 +10,8 @@ from pydantic import BaseModel
 
 from brain.business import Business, load_all
 from brain.decide import Decider
-from brain.flow import Inbound, Outbound, UnknownBusiness, confirmation_text, handle_inbound
+from brain.flow import (BOOKING_UNCONFIRMED, Inbound, Outbound, UnknownBusiness,
+                        confirmation_text, handle_inbound, owner_alert_email)
 from brain.emails import booking_html
 from brain.followups import Followup, due_followups
 from brain.reminders import Reminder, due_reminders
@@ -35,6 +36,11 @@ class Booked(BaseModel):
     ms: int = 0
     meet_link: str | None = None  # Google Calendar's hangoutLink, when the event has a Meet
     event_link: str | None = None  # Google Calendar's htmlLink: opens the event for the owner
+
+
+class BookingFailed(BaseModel):
+    conversation_id: int
+    run_id: int
 
 
 class BookingChange(BaseModel):
@@ -92,6 +98,36 @@ def create_app(store: Store, decider: Decider, businesses: dict[str, Business]) 
             answered_at[out.run_id] = time.monotonic()
         return out
 
+    @app.post("/booking-failed")
+    def booking_failed(f: BookingFailed) -> dict:
+        """A calendar error is uncertain: keep the claim and give the owner the lead.
+
+        n8n calls this only on its chat calendar error output. Releasing the claim
+        could duplicate an event that Google created before a network timeout.
+        """
+        try:
+            conv = store.get_conversation(f.conversation_id)
+        except KeyError:
+            raise HTTPException(status_code=404, detail="unknown conversation")
+        if conv.channel != "chat" or not conv.booking_pending:
+            raise HTTPException(status_code=409, detail="no pending chat booking")
+        business = businesses[conv.business_id]
+        if conv.stage == "booked" and conv.booked_slot:
+            slot = datetime.fromisoformat(conv.booked_slot)
+            return {"reply_text": confirmation_text(business, slot, conv.meeting_link),
+                    "ui": {"booked": {"label": format_slot(slot, business), "meet_link": conv.meeting_link}},
+                    "alert_owner": False, "run_id": f.run_id}
+        now = datetime.now(timezone.utc)
+        store.add_message(conv.id, "agent", BOOKING_UNCONFIRMED, now)
+        store.add_step(f.run_id, "Calendar booking unconfirmed", "Owner must check the calendar before retrying", 0, False)
+        store.mark_owner_emailed(conv.id, now)
+        return {"reply_text": BOOKING_UNCONFIRMED, "ui": {"booking_failed": True},
+                "alert_owner": True, "run_id": f.run_id,
+                "owner_alert_email": owner_alert_email(
+                    business, conv.lead,
+                    "Calendar booking is unconfirmed — check the calendar before contacting this lead",
+                    BOOKING_UNCONFIRMED, f.run_id, conv.hot)}
+
     @app.post("/booked")
     def booked(b: Booked) -> dict:
         try:
@@ -110,6 +146,7 @@ def create_app(store: Store, decider: Decider, businesses: dict[str, Business]) 
         # Written here, after the event exists, so it can carry the Meet link. n8n sends this text.
         slot = datetime.fromisoformat(b.slot)
         return {"ok": True, "reply_text": confirmation_text(business, slot, link),
+                "ui": {"booked": {"label": format_slot(slot, business), "meet_link": link}} if conv.channel == "chat" else None,
                 "owner_email": owner_booking_email(business, store.get_conversation(b.conversation_id), slot, link,
                                                    b.event_link)}
 

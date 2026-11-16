@@ -1,0 +1,261 @@
+.lr-chat {
+  --accent: #1f3a5f;
+  font: 15px/1.5 system-ui, sans-serif;
+  color: #202923;
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 9999;
+}
+
+.lr-chat * {
+  box-sizing: border-box;
+}
+
+.lr-chat button,
+.lr-chat input {
+  font: inherit;
+}
+
+.lr-chat button {
+  cursor: pointer;
+  border: 0;
+  border-radius: 10px;
+  padding: 11px 15px;
+  background: var(--accent);
+  color: white;
+}
+
+.lr-chat button:disabled {
+  opacity: .6;
+  cursor: wait;
+}
+
+.lr-chat button:focus-visible,
+.lr-chat a:focus-visible,
+.lr-chat input:focus-visible {
+  outline: 3px solid #e5aa38;
+  outline-offset: 2px;
+}
+
+.lr-chat .launcher {
+  box-shadow: 0 5px 24px #0002;
+  border-radius: 30px;
+  padding: 16px 22px;
+}
+
+.lr-chat .panel {
+  width: 380px;
+  height: min(690px, calc(100dvh - 48px));
+  background: #fafbf9;
+  border: 1px solid #dce2dc;
+  box-shadow: 0 16px 64px #0003;
+  border-radius: 18px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.lr-chat [hidden] {
+  display: none !important;
+}
+
+.lr-chat header {
+  padding: 18px;
+  background: var(--accent);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.lr-chat header strong {
+  flex: 1;
+}
+
+.lr-chat header button {
+  padding: 2px 8px;
+  font-size: 24px;
+  background: transparent;
+}
+
+.lr-chat .messages {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overscroll-behavior: contain;
+}
+
+.lr-chat .bubble {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: #fff;
+  border: 1px solid #e1e5df;
+  white-space: pre-wrap;
+  max-width: 94%;
+  overflow-wrap: anywhere;
+}
+
+.lr-chat .visitor {
+  align-self: flex-end;
+  background: var(--accent);
+  color: #fff;
+  border: 0;
+}
+
+.lr-chat .card {
+  border: 1px solid #ccd8ce;
+  border-radius: 12px;
+  padding: 14px;
+  background: #fff;
+  display: grid;
+  gap: 10px;
+}
+
+.lr-chat .card p {
+  margin: 0;
+}
+
+.lr-chat label {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.lr-chat input {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #bcc8bd;
+  border-radius: 8px;
+  padding: 11px;
+  background: #fff;
+  color: #202923;
+}
+
+.lr-chat .secondary {
+  background: #edf1ec;
+  color: #2a382d;
+}
+
+.lr-chat .slots {
+  display: grid;
+  gap: 8px;
+}
+
+.lr-chat .slots button {
+  background: #fff;
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  text-align: left;
+}
+
+.lr-chat .composer {
+  padding: 12px;
+  display: flex;
+  gap: 8px;
+  border-top: 1px solid #dce2dc;
+  background: #fff;
+}
+
+.lr-chat .composer input {
+  flex: 1;
+}
+
+.lr-chat footer {
+  padding: 6px 14px 12px;
+  background: #fff;
+  text-align: center;
+}
+
+.lr-chat footer button {
+  background: transparent;
+  padding: 0;
+  color: #59675d;
+  font-size: 12px;
+  text-decoration: underline;
+}
+
+.lr-chat .quiet {
+  font-size: 13px;
+  color: #56665a;
+}
+
+.lr-chat .meet {
+  display: block;
+  text-align: center;
+  text-decoration: none;
+  background: var(--accent);
+  color: #fff;
+  border-radius: 8px;
+  padding: 12px;
+}
+
+.lr-chat .typing {
+  animation: lr-pulse 1s ease-in-out infinite alternate;
+}
+
+@keyframes lr-pulse {
+  to {
+    opacity: .4;
+  }
+}
+
+@media (max-width: 480px) {
+  .lr-chat {
+    right: 16px;
+    bottom: 16px;
+  }
+  .lr-chat .panel {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100dvh;
+    border: 0;
+    border-radius: 0;
+  }
+  .lr-chat .messages {
+    padding: 16px;
+  }
+  .lr-chat header {
+    padding-top: max(18px, env(safe-area-inset-top));
+  }
+  .lr-chat footer {
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lr-chat .typing {
+    animation: none;
+  }
+}
+
+/* Transcript items must keep their natural heights inside the scrolling flex child. */
+.lr-chat .messages > *,
+.lr-chat header,
+.lr-chat .composer,
+.lr-chat footer {
+  flex-shrink: 0;
+}
+
+.lr-chat .slots button:disabled {
+  cursor: default;
+  opacity: 0.65;
+}
+
+.lr-chat .slots button.selected {
+  background: var(--accent);
+  color: #fff;
+  font-weight: 700;
+  opacity: 1;
+}
+
+.lr-chat .email-note {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

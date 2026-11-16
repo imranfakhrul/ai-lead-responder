@@ -34,13 +34,14 @@ def due_followups(store: Store, businesses: dict[str, Business], business_id: st
             continue
         lead = conv.lead
         name = lead.get("name") or "A lead"
-        lines = [f"{name} wrote but did not book. Reach out to them yourself."]
+        contact = "Reach out to them yourself." if lead.get("email") or lead.get("phone") else "They left no contact details"
+        lines = [f"{name} wrote but did not book. {contact}"]
         if conv.hot:
             lines.append("Urgent: this lead meets the hot-lead rule.")
         lines += ["", f"Phone: {lead.get('phone') or '-'}", f"Email: {lead.get('email') or '-'}"]
         lines += [f"{k.replace('_', ' ').capitalize()}: {v}" for k, v in lead.items()
                   if k not in ("name", "phone", "email") and v]
-        lines += [f"Channel: {conv.channel}", "", "What was said:"]
+        lines += [f"Channel: {'Website chat' if conv.channel == 'chat' else conv.channel}", "", "What was said:"]
         lines += [f"{'Lead' if role == 'lead' else 'Agent'}: {text}" for role, text, _ in conv.messages[-SHOW_MESSAGES:]]
         out.append(Followup(conversation_id=conv.id, subject=f"Lead did not book: {name} ({business.name})",
                             body="\n".join(lines),
