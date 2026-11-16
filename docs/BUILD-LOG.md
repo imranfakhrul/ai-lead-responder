@@ -369,3 +369,37 @@ Plan: `docs/plans/2026-11-16-website-chat.md`. A visitor can ask the price befor
 The old n8n error workflow only sent a generic failure/link. A chat calendar error now calls `/booking-failed`, replies with “We couldn't confirm that time. Someone from the firm will email you shortly.” and sends the owner that lead’s details and run link. The pending claim is retained to prevent duplicates after an uncertain Google response; the owner checks the calendar and completes the arrangement personally. A late failure after a confirmed booking keeps the confirmation and suppresses the failure email. Other channels still raise into the existing error workflow. If the browser receives no response at all, it asks the visitor to contact the firm before trying again; it cannot promise the owner received an alert.
 
 Verified test-first on the failure path, then `168 passed in 1.49s`; no whitespace errors. Stored transcripts replayed with **all webhook requests intercepted** at 390/1280, including resize after booking and reload: 24 `-v2` screenshots, complete card visible, no console errors. This review made no AI calls, sent no emails and created no bookings. Brain rebuilt healthy; generated workflows synced and only n8n restarted. Details and exact screenshot paths are in `docs/website-chat-check.md` under “Review fixes — v2”.
+
+## Named Cloudflare tunnel and persistent demo server (16 Nov 2026)
+
+The quick tunnel lost its address twice while its container still ran, breaking
+WhatsApp. The demo pages also depended on a Python server started by hand.
+
+**What exists:** `tunnel` now runs the same pinned cloudflared image as a
+remotely managed named connector. Its token comes from `.env` through the
+`TUNNEL_TOKEN` environment variable, never a command-line argument. The new
+blank settings are documented in `.env.example`. `stack.sh up` uses the named
+tunnel when both settings exist, gives `PUBLIC_URL` to n8n and Meta, and starts
+`site`: nginx serving `form/` read-only on `127.0.0.1:8791`, with
+`restart: unless-stopped`. Otherwise it prints a notice and recreates
+`tunnel-quick` under the `quick` profile, as before. `url` and `callback` prefer
+`PUBLIC_URL`; before migration, they can still read the original live quick
+tunnel's logs. `down` also includes the fallback profile.
+
+**Setup:** `docs/NAMED-TUNNEL.md` walks through the owner's dashboard steps,
+the webhook-only path `^/webhook/`, the local settings, and releasing port 8791
+from the old hand-started server. The path keeps the editor off the internet
+through the named route, provided no other n8n route exists. Cloudflare's
+current docs were checked: the main dashboard now says **Networking →
+Tunnels**, with **Routes → Published application**; its changelog also names
+**Zero Trust → Networks → Connectors**. Older screen labels are marked as
+alternatives rather than claimed as verified. Source links are in the guide.
+
+**Checked:** `bash -n scripts/stack.sh`; Compose configuration validation with
+`N8N_ENCRYPTION_KEY=validation-only docker compose --env-file /dev/null --profile
+quick config --no-env-resolution --quiet` (no real environment values read or
+printed); `uv run pytest` → `168 passed in 1.61s`. No live services started,
+stopped or recreated; `.env` untouched. The owner still needs to create the
+tunnel, add its route, enter the token and URL himself, stop the old Python
+server if running, and run `scripts/stack.sh up`. Named routing and the new
+site have not been tested live; all changes are left uncommitted.
