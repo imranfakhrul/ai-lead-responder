@@ -37,8 +37,8 @@ services:
       GENERIC_TIMEZONE: America/New_York
       N8N_PORT: "5678"
       N8N_PROTOCOL: http
-      # Editor and Google OAuth callback: http://localhost:5679/rest/oauth2-credential/callback
-      N8N_EDITOR_BASE_URL: http://localhost:5679
+      # Editor and Google OAuth callback: http://127.0.0.1:5679/rest/oauth2-credential/callback
+      N8N_EDITOR_BASE_URL: http://127.0.0.1:5679
       # Public address for webhooks (Meta WhatsApp). Set by scripts/stack.sh from the tunnel.
       WEBHOOK_URL: ${WEBHOOK_URL:-http://localhost:5679/}
       N8N_SECURE_COOKIE: "false"

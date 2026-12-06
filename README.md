@@ -50,3 +50,21 @@ scripts/stack.sh down    # stop (data is kept in Docker volumes)
 - First start downloads Buildium's spec (`scripts/get_buildium_spec.py`) and makes `N8N_ENCRYPTION_KEY` in `.env`. Keep that key: n8n needs it to read saved credentials.
 - **The tunnel address changes on every start.** Update the callback URL in Meta's WhatsApp settings after each restart. A named Cloudflare tunnel would fix this; not needed for the demo.
 - Inside Docker, n8n reaches the brain at `http://brain:8100` and the mock at `http://buildium-mock:4010` (env `BRAIN_URL`, `BUILDIUM_URL`).
+
+## Clio Manage Setup (Harbor Point)
+
+1. Log in to Clio Manage (`https://app.clio.com`) and open **Developer Apps**:
+   `https://app.clio.com/nc/#/developer_applications`
+2. Click **Add / New App** and fill in:
+   - **Website URL:** `https://example.com` (must be `https://`)
+   - **Redirect URIs:** `http://127.0.0.1:5679/rest/oauth2-credential/callback` (Clio does not allow `localhost`)
+   - **Permissions:** Select **Contacts** (Read + Write), **Matters** (Read + Write), and **Tasks** (Read + Write) — avoid "Select all" as restricted scopes can cause a save error.
+3. Copy the **App Key** (`CLIO_CLIENT_ID`) and **App Secret** (`CLIO_CLIENT_SECRET`) into `.env`.
+4. In `compose.yaml`, `N8N_EDITOR_BASE_URL` is set to `http://127.0.0.1:5679` (open n8n at `http://127.0.0.1:5679` so the browser session cookie matches the Clio OAuth2 callback).
+5. In n8n (`http://127.0.0.1:5679`), open the `Harbor Point` workflow -> **Log lead in Clio** node -> create an **OAuth2 API** credential with:
+   - **Grant Type:** `Authorization Code`
+   - **Authentication:** `Body`
+   - **Authorization URL:** `https://app.clio.com/oauth/authorize`
+   - **Access Token URL:** `https://app.clio.com/oauth/token`
+   - **Client ID / Secret:** from step 3, click **Save**, then click **Connect my account**.
+6. The **New message?** node is set to `action == book` so a single clean Contact is created in Clio Manage when a consultation is booked.

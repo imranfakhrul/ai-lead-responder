@@ -482,9 +482,9 @@
               "leftValue": "={{ $('Ask the AI').first().json.action }}",
               "operator": {
                 "type": "string",
-                "operation": "notEquals"
+                "operation": "equals"
               },
-              "rightValue": "ignore"
+              "rightValue": "book"
             }
           ],
           "combinator": "and"
@@ -496,14 +496,23 @@
     {
       "id": "bdb83d57-4322-5933-8fc6-e35dc4f7b607",
       "name": "Log lead in Clio",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
       "position": [
         2640,
         200
       ],
       "parameters": {
-        "jsCode": "// Clio Grow (new lead) and Clio Manage (contact, intake note, consult on the calendar).\n// Connects once his Clio trial and developer app exist; until then the lead is not sent anywhere.\nreturn [{ json: { ...$('Ask the AI').first().json, clio: 'not connected yet' } }];"
+        "method": "POST",
+        "url": "https://app.clio.com/api/v4/contacts.json",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "oAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ data: { type: 'Person', first_name: (($('Ask the AI').first().json.lead.name || 'Website Lead').trim().split(/\\s+/)[0]), last_name: ($('Ask the AI').first().json.lead.name || 'Website Lead').trim().split(/\\s+/).slice(1).join(' ') || '-', email_addresses: $('Ask the AI').first().json.lead.email ? [{ name: 'Work', address: $('Ask the AI').first().json.lead.email, default_email: true }] : [], phone_numbers: $('Ask the AI').first().json.lead.phone ? [{ name: 'Mobile', number: $('Ask the AI').first().json.lead.phone, default_number: true }] : [] } }) }}",
+        "options": {
+          "timeout": 30000
+        }
       }
     },
     {
